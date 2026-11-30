@@ -2100,6 +2100,53 @@ export function useAppStore() {
     });
   };
 
+  /**
+   * Reabre um chamado encerrado (Concluído/Cancelado) no padrão ITIL / Auditoria Pública:
+   * Preserva a OS original imutável (mantendo assinatura digital e histórico intactos)
+   * e gera automaticamente uma nova OS de Retorno/Garantia vinculada ao protocolo original.
+   */
+  const reopenTicketAsLinkedOS = (
+    originalTicketId: string,
+    reason: string
+  ): Ticket | null => {
+    const orig = tickets.find((t) => t.id === originalTicketId);
+    if (!orig) {
+      toast.error('Ordem de serviço original não encontrada.');
+      return null;
+    }
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) {
+      toast.warning('Informe o motivo da reabertura (mínimo 5 caracteres).');
+      return null;
+    }
+
+    const baseTitle = orig.title.replace(/^\[RETORNO\/GARANTIA [^\]]+\]\s*/i, '');
+    const nextUrgency: Ticket['urgency_level'] =
+      orig.urgency_level === 'critica' ? 'critica' : 'alta';
+
+    const newTicket = createTicket(
+      {
+        school_id: orig.school_id,
+        requester_name: orig.requester_name,
+        requester_role: orig.requester_role,
+        requester_phone: orig.requester_phone,
+        requester_email: orig.requester_email || '',
+        category_id: orig.category_id,
+        title: `[RETORNO/GARANTIA ${orig.protocol}] ${baseTitle}`,
+        description: `Reabertura / OS de Retorno vinculada à OS original ${orig.protocol} (${orig.status === 'concluido' ? 'Concluída' : 'Cancelada'}).\nMotivo da reabertura: ${cleanReason}\n\nDescrição original: ${orig.description}`,
+        equipment_patrimony: orig.equipment_patrimony || '',
+        urgency_level: nextUrgency
+      },
+      []
+    );
+
+    toast.success(
+      `OS de Retorno ${newTicket.protocol} criada e vinculada à ${orig.protocol}!`,
+      'Chamado Reaberto (Garantia)'
+    );
+    return newTicket;
+  };
+
   return {
     tickets,
     inventory,
@@ -2130,6 +2177,7 @@ export function useAppStore() {
     manualDispatch,
     updateTicketAdmin,
     addTicketNote,
+    reopenTicketAsLinkedOS,
     createTechnician,
     updateTechnician,
     deleteTechnician,

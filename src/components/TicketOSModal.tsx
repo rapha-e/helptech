@@ -1,16 +1,20 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { Ticket } from '../data/seedData';
-import { X, Printer, ShieldCheck, MapPin, Building2, Calendar, Phone, CheckCircle2 } from 'lucide-react';
+import { X, Printer, ShieldCheck, MapPin, Building2, Calendar, Phone, CheckCircle2, RotateCcw } from 'lucide-react';
 
 interface TicketOSModalProps {
   ticket: Ticket;
   onClose: () => void;
   onAddNote?: (note: string) => void;
+  onReopenTicket?: (ticket: Ticket, reason: string) => Ticket | null | void;
 }
 
-export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, onAddNote }) => {
+export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, onAddNote, onReopenTicket }) => {
   const [newNote, setNewNote] = React.useState('');
+  const [showReopenBox, setShowReopenBox] = React.useState(false);
+  const [reopenReason, setReopenReason] = React.useState('');
+  const isClosed = ticket.status === 'concluido' || ticket.status === 'cancelado';
 
   useEffect(() => {
     document.body.classList.add('printing-modal-open');
@@ -33,6 +37,16 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
             <span className="font-semibold text-sm">Comprovante Oficial de Ordem de Serviço (OS)</span>
           </div>
           <div className="flex items-center gap-2">
+            {isClosed && onReopenTicket && (
+              <button
+                type="button"
+                onClick={() => setShowReopenBox((prev) => !prev)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors shadow-sm"
+                title="Gerar nova OS de Retorno/Garantia vinculada a este protocolo sem alterar o documento assinado"
+              >
+                <RotateCcw size={14} /> Reabrir (OS Retorno)
+              </button>
+            )}
             <button
               onClick={handlePrint}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors shadow-sm"
@@ -47,6 +61,73 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
             </button>
           </div>
         </div>
+
+        {/* Painel Inline de Reabertura via OS de Retorno/Garantia Vinculada (Padrão ITIL) */}
+        {isClosed && onReopenTicket && showReopenBox && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-4 space-y-3 print:hidden animate-fadeIn">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                  <RotateCcw size={14} className="text-amber-600" />
+                  Gerar OS de Retorno / Garantia Vinculada à {ticket.protocol}
+                </h4>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  A OS original permanecerá intacta para auditoria e assinatura. Uma nova OS prioritária será aberta com todos os dados da escola e patrimônio pré-preenchidos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReopenBox(false)}
+                className="text-amber-700 hover:text-amber-950 p-1 rounded"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Defeito retornou após manutenção (Garantia)',
+                'Problema persistiu após testes na escola',
+                'Reabertura de OS cancelada anteriormente'
+              ].map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setReopenReason(opt)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    reopenReason === opt
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                  }`}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Descreva o motivo da reabertura / retorno (mínimo 5 caracteres)..."
+                className="flex-1 text-xs p-2 border border-amber-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <button
+                type="button"
+                disabled={reopenReason.trim().length < 5}
+                onClick={() => {
+                  onReopenTicket(ticket, reopenReason.trim());
+                  setReopenReason('');
+                  setShowReopenBox(false);
+                }}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-40 text-white rounded-lg text-xs font-bold shadow-xs transition-colors shrink-0"
+              >
+                Gerar OS de Retorno
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Conteúdo imprimível da OS */}
         <div id="printable-os" className="printable-document p-8 overflow-y-auto space-y-6 text-slate-800 bg-white">

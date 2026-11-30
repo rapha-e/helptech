@@ -123,6 +123,7 @@ export const App: React.FC = () => {
     manualDispatch,
     updateTicketAdmin,
     addTicketNote,
+    reopenTicketAsLinkedOS,
     createTechnician,
     updateTechnician,
     deleteTechnician,
@@ -463,6 +464,13 @@ export const App: React.FC = () => {
             ticket={tickets.find((t) => t.id === viewingOsTicket.id) || viewingOsTicket}
             onClose={() => setViewingOsTicket(null)}
             onAddNote={(note) => addTicketNote(viewingOsTicket.id, note)}
+            onReopenTicket={(origTicket, reason) => {
+              const created = reopenTicketAsLinkedOS(origTicket.id, reason);
+              if (created) {
+                setViewingOsTicket(created);
+              }
+              return created;
+            }}
           />
         )}
 
