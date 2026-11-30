@@ -224,8 +224,8 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
               </span>
             </h2>
 
-            {/* Inserir Nova Nota */}
-            {onAddNote && (
+            {/* Inserir Nova Nota (bloqueado para chamados já encerrados) */}
+            {onAddNote && ticket.status !== 'concluido' && ticket.status !== 'cancelado' ? (
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2 print:hidden">
                 <label className="text-[11px] font-bold text-slate-700 block">
                   Adicionar Nova Nota / Despacho / Parecer Administrativo:
@@ -259,7 +259,11 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
                   </button>
                 </div>
               </div>
-            )}
+            ) : (ticket.status === 'concluido' || ticket.status === 'cancelado') ? (
+              <div className="bg-slate-100/80 px-3 py-2 rounded-xl border border-slate-200 text-[11px] text-slate-500 print:hidden">
+                Chamado encerrado ({ticket.status === 'concluido' ? 'Concluído' : 'Cancelado'}) — inserção de novas notas bloqueada para preservação do registro de auditoria.
+              </div>
+            ) : null}
 
             {/* Linha do Tempo */}
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1 print-expand-scroll">

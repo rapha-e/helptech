@@ -1177,8 +1177,8 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
                   </div>
                 ) : null}
 
-                {/* Campo para o técnico inserir nova nota */}
-                {onAddTicketNote && (
+                {/* Campo para o técnico inserir nova nota (bloqueado se encerrado) */}
+                {onAddTicketNote && ticket.status !== 'concluido' && ticket.status !== 'cancelado' && (
                   <div className="flex gap-1.5 pt-1">
                     <input
                       type="text"

@@ -2062,6 +2062,11 @@ export function useAppStore() {
     authorRole = 'Controladoria / Campo'
   ) => {
     if (!noteText.trim()) return;
+    const target = tickets.find((t) => t.id === ticketId);
+    if (target && (target.status === 'concluido' || target.status === 'cancelado')) {
+      toast.warning('Não é permitido inserir notas em um chamado já encerrado.', 'Chamado Encerrado');
+      return;
+    }
     const cleanNote = noteText.trim();
 
     setTickets((prev) => {
