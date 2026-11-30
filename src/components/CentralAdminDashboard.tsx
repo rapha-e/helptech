@@ -96,7 +96,7 @@ interface CentralAdminDashboardProps {
 
 
 
-export const CRE_COORDINATES_MAP: Record<string, { lat: number; lng: number }> = {
+const CRE_COORDINATES_MAP: Record<string, { lat: number; lng: number }> = {
   'Brazlândia': { lat: -15.6780, lng: -48.1980 },
   'Ceilândia': { lat: -15.8200, lng: -48.1070 },
   'Gama': { lat: -16.0210, lng: -48.0620 },
@@ -114,7 +114,7 @@ export const CRE_COORDINATES_MAP: Record<string, { lat: number; lng: number }> =
   'Taguatinga': { lat: -15.8340, lng: -48.0560 }
 };
 
-export const KANBAN_STAGES_FLOW: {
+const KANBAN_STAGES_FLOW: {
   status: Ticket['status'];
   label: string;
   stepNumber: number;
@@ -132,7 +132,7 @@ export const KANBAN_STAGES_FLOW: {
 ];
 
 // Fluxo principal direto (sem forçar passagem por pausas de peça ou terceiro)
-export const MAIN_WORKFLOW_STEPS: {
+const MAIN_WORKFLOW_STEPS: {
   status: Ticket['status'];
   label: string;
 }[] = [
@@ -637,7 +637,11 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
     const s = calculateTicketSla(t);
     return s.status === 'em_risco' || s.status === 'estourado';
   }).length;
-  const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const [renderNow] = useState(() => Date.now());
+  const startOfMonth = (() => {
+    const d = new Date(renderNow);
+    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  })();
   const completedThisMonth = tickets.filter(
     (t) => t.status === 'concluido' && new Date(t.resolved_at || t.updated_at || t.created_at).getTime() >= startOfMonth
   ).length;
@@ -704,7 +708,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
       subtitle: 'Finalizados recentemente • demais no Histórico',
       bgHeader: 'bg-emerald-100 text-emerald-900 border-emerald-300',
       items: filteredTickets
-        .filter((t) => t.status === 'concluido' && Date.now() - getClosedAt(t) <= RECENT_COMPLETED_WINDOW_MS)
+        .filter((t) => t.status === 'concluido' && renderNow - getClosedAt(t) <= RECENT_COMPLETED_WINDOW_MS)
         .sort((a, b) => getClosedAt(b) - getClosedAt(a))
     }
   ];

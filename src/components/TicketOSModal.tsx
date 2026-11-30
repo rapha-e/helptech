@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { Ticket } from '../data/seedData';
-import { X, Printer, ShieldCheck, MapPin, Building2, Calendar, Phone, CheckCircle2, RotateCcw } from 'lucide-react';
+import { toast } from '../lib/toast';
+import { X, Printer, ShieldCheck, MapPin, Building2, Calendar, Phone, CheckCircle2, RotateCcw, Link2, Check } from 'lucide-react';
 
 interface TicketOSModalProps {
   ticket: Ticket;
@@ -14,7 +15,20 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
   const [newNote, setNewNote] = React.useState('');
   const [showReopenBox, setShowReopenBox] = React.useState(false);
   const [reopenReason, setReopenReason] = React.useState('');
+  const [copiedLink, setCopiedLink] = React.useState(false);
   const isClosed = ticket.status === 'concluido' || ticket.status === 'cancelado';
+
+  const handleCopyTrackingLink = async () => {
+    const url = `${window.location.origin}/?protocol=${encodeURIComponent(ticket.protocol)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      toast.success(`Link de acompanhamento da ${ticket.protocol} copiado!`);
+      window.setTimeout(() => setCopiedLink(false), 2200);
+    } catch {
+      toast.info(`Link: ${url}`);
+    }
+  };
 
   useEffect(() => {
     document.body.classList.add('printing-modal-open');
@@ -47,6 +61,19 @@ export const TicketOSModal: React.FC<TicketOSModalProps> = ({ ticket, onClose, o
                 <RotateCcw size={14} /> Reabrir (OS Retorno)
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleCopyTrackingLink}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors shadow-sm ${
+                copiedLink
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+              }`}
+              title="Copiar link direto de acompanhamento desta OS"
+            >
+              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
+              <span className="hidden sm:inline">{copiedLink ? 'Copiado!' : 'Copiar Link'}</span>
+            </button>
             <button
               onClick={handlePrint}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors shadow-sm"

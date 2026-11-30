@@ -54,7 +54,7 @@ const DRAFT_KEY = 'helptechinfo_school_draft';
 const MY_TICKETS_KEY = 'helptech_my_ticket_ids';
 const MY_PHONE_KEY = 'helptech_my_phone';
 
-export const applyPhoneMask = (val: string): string => {
+const applyPhoneMask = (val: string): string => {
   const digits = val.replace(/\D/g, '').slice(0, 11);
   if (!digits) return '';
   if (digits.length <= 2) return `(${digits}`;
@@ -133,20 +133,23 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
   const triageResult = !dismissTriage ? analyzeTicketDescription(formData.title, formData.description) : null;
   // Leitura automática de link do WhatsApp com ?protocol=
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlProtocol = params.get('protocol');
-      if (urlProtocol) {
-        setSearchPhoneOrProtocol(urlProtocol);
-        setActiveTab('rastrear');
-        const found = tickets.find((t) => t.protocol.toLowerCase() === urlProtocol.toLowerCase());
-        if (found) {
-          setSelectedTrackedTicket(found);
+    const timer = window.setTimeout(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlProtocol = params.get('protocol');
+        if (urlProtocol) {
+          setSearchPhoneOrProtocol(urlProtocol);
+          setActiveTab('rastrear');
+          const found = tickets.find((t) => t.protocol.toLowerCase() === urlProtocol.toLowerCase());
+          if (found) {
+            setSelectedTrackedTicket(found);
+          }
         }
+      } catch {
+        // url param fallback
       }
-    } catch {
-      // url param fallback
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [tickets]);
 
 
@@ -196,39 +199,45 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
   useEffect(() => {
     if (draftLoadedRef.current) return;
     draftLoadedRef.current = true;
-    try {
-      const savedDraft = localStorage.getItem(DRAFT_KEY);
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft);
-        setFormData((prev) => ({
-          ...prev,
-          requester_name: parsed.requester_name || '',
-          requester_role: parsed.requester_role || 'Diretor(a) Escolar',
-          requester_phone: parsed.requester_phone || '',
-          requester_email: parsed.requester_email || '',
-          category_id: parsed.category_id || prev.category_id || '',
-          title: parsed.title || '',
-          description: parsed.description || '',
-          equipment_patrimony: parsed.equipment_patrimony || '',
-          urgency_level: parsed.urgency_level || 'media',
-          // Nunca pré-seleciona escola automaticamente ao abrir a página pela primeira vez
-          school_id: ''
-        }));
+    const timer = window.setTimeout(() => {
+      try {
+        const savedDraft = localStorage.getItem(DRAFT_KEY);
+        if (savedDraft) {
+          const parsed = JSON.parse(savedDraft);
+          setFormData((prev) => ({
+            ...prev,
+            requester_name: parsed.requester_name || '',
+            requester_role: parsed.requester_role || 'Diretor(a) Escolar',
+            requester_phone: parsed.requester_phone || '',
+            requester_email: parsed.requester_email || '',
+            category_id: parsed.category_id || prev.category_id || '',
+            title: parsed.title || '',
+            description: parsed.description || '',
+            equipment_patrimony: parsed.equipment_patrimony || '',
+            urgency_level: parsed.urgency_level || 'media',
+            // Nunca pré-seleciona escola automaticamente ao abrir a página pela primeira vez
+            school_id: ''
+          }));
+        }
+      } catch {
+        console.warn('Rascunho não encontrado');
       }
-    } catch {
-      console.warn('Rascunho não encontrado');
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // Garante categoria padrão apenas se o campo estiver vazio ou com ID antigo após sincronização
   useEffect(() => {
     if (categories.length === 0) return;
-    setFormData((prev) => {
-      if (prev.category_id && categories.some((c) => c.id === prev.category_id)) {
-        return prev;
-      }
-      return { ...prev, category_id: categories[0].id };
-    });
+    const timer = window.setTimeout(() => {
+      setFormData((prev) => {
+        if (prev.category_id && categories.some((c) => c.id === prev.category_id)) {
+          return prev;
+        }
+        return { ...prev, category_id: categories[0].id };
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [categories]);
 
   // Salva rascunho continuamente

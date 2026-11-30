@@ -112,6 +112,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         streamRef.current = null;
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const toggleTorch = async () => {

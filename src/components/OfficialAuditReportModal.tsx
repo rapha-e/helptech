@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Printer, X, ShieldCheck } from 'lucide-react';
 import type { Ticket, RegionalCoordination } from '../data/seedData';
@@ -27,18 +27,21 @@ export const OfficialAuditReportModal: React.FC<OfficialAuditReportModalProps> =
     };
   }, [isOpen]);
 
+  const [nowStr] = useState(() =>
+    new Date().toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    })
+  );
+
   if (!isOpen) return null;
 
   const totalTickets = tickets.length;
   const completedTickets = tickets.filter((t) => t.status === 'concluido');
   const totalAmountHomologated = completedTickets.reduce((acc, t) => acc + (t.quote?.total_amount || 0), 0);
-  const nowStr = new Date().toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
 
   const handlePrint = () => {
     window.print();

@@ -299,8 +299,8 @@ export async function sendNewTicketNotificationEmails(params: {
     trackingUrl
   });
 
-  // Modo Simulado ou sem API Key
-  if (!config.enabled || config.provider === 'simulated' || !config.resendApiKey) {
+  // Modo Simulado explícito ou desativado
+  if (!config.enabled || config.provider === 'simulated') {
     console.info(`[E-mail Simulado] Disparo automático para: ${recipients.join(', ')}\nAssunto: ${subject}`);
     recordEmailLog({
       recipients,
@@ -316,26 +316,26 @@ export async function sendNewTicketNotificationEmails(params: {
     };
   }
 
-  // Envio Real via Resend API
+  // Envio Real via Serverless Function da Vercel (/api/send-email -> Resend API sem CORS e chave protegida no servidor)
   if (config.provider === 'resend') {
     try {
-      const res = await fetch('https://api.resend.com/emails', {
+      const res = await fetch('/api/send-email', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${config.resendApiKey}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: config.fromEmail || 'HelpTech Suporte <suporte@helptech.com.br>',
+          from: config.fromEmail || 'HelpTech Informática <onboarding@resend.dev>',
           to: recipients,
           subject,
-          html: htmlBody
+          html: htmlBody,
+          replyTo: HELPTECH_CENTRAL_EMAIL
         })
       });
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.message || `HTTP ${res.status}`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
       }
 
       recordEmailLog({
@@ -343,7 +343,7 @@ export async function sendNewTicketNotificationEmails(params: {
         subject,
         ticketProtocol: ticket.protocol,
         status: 'enviado',
-        provider: 'Resend API',
+        provider: 'Vercel Serverless + Resend',
         messageId: json?.id
       });
 
@@ -353,14 +353,14 @@ export async function sendNewTicketNotificationEmails(params: {
         message: `E-mails enviados com sucesso para: ${recipients.join(', ')}`
       };
     } catch (err: any) {
-      const errMsg = err?.message || 'Falha no envio via Resend API';
+      const errMsg = err?.message || 'Falha no envio via /api/send-email';
       console.warn('[Email Error]', errMsg);
       recordEmailLog({
         recipients,
         subject,
         ticketProtocol: ticket.protocol,
         status: 'falha',
-        provider: 'Resend API',
+        provider: 'Vercel Serverless + Resend',
         error: errMsg
       });
       return { success: false, recipients, message: errMsg };

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   X,
@@ -47,9 +47,8 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 20);
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+      return () => window.clearTimeout(timer);
     }
   }, [isOpen]);
 
@@ -176,21 +175,22 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
     return [...matchedTickets, ...matchedTechs, ...matchedSchools, ...matchedActions];
   }, [query, tickets, technicians, schools, onSelectRoleTab, onRefreshData, onClose]);
 
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+  const executeItem = useCallback(
+    (item: ResultItem) => {
+      if (item.kind === 'ticket') {
+        onViewOS(item.ticket);
+        onClose();
+      } else if (item.kind === 'action') {
+        item.run();
+      } else if (item.kind === 'tech' || item.kind === 'school') {
+        onSelectRoleTab('ROLE_ADMIN');
+        onClose();
+      }
+    },
+    [onViewOS, onClose, onSelectRoleTab]
+  );
 
-  const executeItem = (item: ResultItem) => {
-    if (item.kind === 'ticket') {
-      onViewOS(item.ticket);
-      onClose();
-    } else if (item.kind === 'action') {
-      item.run();
-    } else if (item.kind === 'tech' || item.kind === 'school') {
-      onSelectRoleTab('ROLE_ADMIN');
-      onClose();
-    }
-  };
+  const safeSelectedIndex = results.length > 0 ? Math.min(selectedIndex, results.length - 1) : 0;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -204,14 +204,14 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex((prev) => (results.length > 0 ? (prev - 1 + results.length) % results.length : 0));
-      } else if (e.key === 'Enter' && results[selectedIndex]) {
+      } else if (e.key === 'Enter' && results[safeSelectedIndex]) {
         e.preventDefault();
-        executeItem(results[selectedIndex]);
+        executeItem(results[safeSelectedIndex]);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, results, selectedIndex, onClose]);
+  }, [isOpen, results, safeSelectedIndex, onClose, executeItem]);
 
   if (!isOpen) return null;
 
@@ -230,7 +230,10 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
             placeholder="Buscar protocolo, escola, técnico, patrimônio ou ação..."
             className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 outline-none"
           />

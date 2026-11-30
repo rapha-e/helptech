@@ -38,7 +38,7 @@ import {
   completeTicketRemote
 } from '../lib/ticketService';
 
-export const triggerHapticFeedback = (pattern: number | number[] = [80]) => {
+const triggerHapticFeedback = (pattern: number | number[] = [80]) => {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
       navigator.vibrate(pattern);
@@ -160,22 +160,25 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
   // Sincroniza o técnico selecionado quando a lista remota carrega e o ID anterior não existir
   useEffect(() => {
     if (technicians.length === 0) return;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlTechId = params.get('techId');
-      if (urlTechId && technicians.some((t) => t.id === urlTechId) && selectedTechId !== urlTechId) {
-        setSelectedTechId(urlTechId);
-        return;
+    const timer = window.setTimeout(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlTechId = params.get('techId');
+        if (urlTechId && technicians.some((t) => t.id === urlTechId) && selectedTechId !== urlTechId) {
+          setSelectedTechId(urlTechId);
+          return;
+        }
+      } catch {
+        // ignora
       }
-    } catch {
-      // ignora
-    }
-    if (!selectedTechId || !technicians.some((t) => t.id === selectedTechId)) {
-      const techWithActive = technicians.find((tc) =>
-        tickets.some((t) => t.assigned_technician_id === tc.id && t.status !== 'concluido' && t.status !== 'cancelado')
-      );
-      setSelectedTechId(techWithActive?.id || technicians[0].id);
-    }
+      if (!selectedTechId || !technicians.some((t) => t.id === selectedTechId)) {
+        const techWithActive = technicians.find((tc) =>
+          tickets.some((t) => t.assigned_technician_id === tc.id && t.status !== 'concluido' && t.status !== 'cancelado')
+        );
+        setSelectedTechId(techWithActive?.id || technicians[0].id);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [technicians, tickets, selectedTechId]);
 
   // Agendamento de visita
@@ -302,8 +305,8 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
 
   useEffect(() => {
     if (!pendingDispatchTicket?.dispatch_timeout_at) {
-      setTimeRemainingSeconds(0);
-      return;
+      const resetTimer = window.setTimeout(() => setTimeRemainingSeconds(0), 0);
+      return () => window.clearTimeout(resetTimer);
     }
 
     const target = new Date(pendingDispatchTicket.dispatch_timeout_at).getTime();
@@ -314,9 +317,12 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
       setTimeRemainingSeconds(diff);
     };
 
-    updateTimer();
+    const initTick = window.setTimeout(updateTimer, 0);
     const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      window.clearTimeout(initTick);
+      clearInterval(interval);
+    };
   }, [pendingDispatchTicket]);
 
   const formatMinutesSeconds = (totalSeconds: number) => {

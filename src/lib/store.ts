@@ -325,7 +325,9 @@ export function useAppStore() {
   }, []);
 
   useEffect(() => {
-    refreshData();
+    const initTimer = window.setTimeout(() => {
+      void refreshData();
+    }, 0);
 
     // Sincronização instantânea entre abas/janelas do mesmo navegador (ex: Técnico e Controladoria abertos juntos)
     const handleStorageChange = (e: StorageEvent) => {
@@ -355,6 +357,7 @@ export function useAppStore() {
     }, 6000);
 
     return () => {
+      window.clearTimeout(initTimer);
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('focus', handleWindowFocus);
       clearInterval(pollInterval);

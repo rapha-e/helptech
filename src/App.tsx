@@ -1,10 +1,11 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useAppStore } from './lib/store';
 import type { Ticket } from './data/seedData';
 import type { AuthUserProfile, UserRole } from './lib/authService';
 import { getStoredSession, signOut } from './lib/authService';
 import { ToastContainer } from './components/ToastContainer';
 import { GlobalCommandPalette } from './components/GlobalCommandPalette';
+import { calculateTicketSla } from './lib/slaEngine';
 import { toast } from './lib/toast';
 import {
   Building2,
@@ -15,7 +16,10 @@ import {
   RefreshCw,
   LogIn,
   LogOut,
-  Search
+  Search,
+  Bell,
+  Clock,
+  AlertTriangle
 } from 'lucide-react';
 
 // Code-splitting via React.lazy para máxima performance em conexões móveis e carregamento instantâneo
@@ -78,6 +82,22 @@ export const App: React.FC = () => {
   });
   const [viewingOsTicket, setViewingOsTicket] = useState<Ticket | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
+  const [showAlertsPopover, setShowAlertsPopover] = useState<boolean>(false);
+
+  // Fecha o sininho de alertas ao clicar fora ou pressionar Esc
+  useEffect(() => {
+    if (!showAlertsPopover) return;
+    const close = () => setShowAlertsPopover(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAlertsPopover(false);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showAlertsPopover]);
 
   // Atalho global Ctrl+K / Cmd+K ou '/' para Busca Instantânea
   useEffect(() => {
@@ -163,6 +183,38 @@ export const App: React.FC = () => {
     setActiveViewRole('ROLE_SCHOOL');
   };
 
+  // Alertas operacionais em tempo real para o sininho do cabeçalho (Admin / Técnico)
+  const realtimeAlerts = useMemo(() => {
+    const items: { id: string; kind: 'sla' | 'quote' | 'unassigned'; label: string; ticket: Ticket }[] = [];
+    for (const t of tickets) {
+      if (t.status === 'concluido' || t.status === 'cancelado') continue;
+      const sla = calculateTicketSla(t);
+      if (sla.status === 'estourado' || sla.status === 'em_risco') {
+        items.push({
+          id: `sla-${t.id}`,
+          kind: 'sla',
+          label: `SLA ${sla.status === 'estourado' ? 'Estourado' : 'em Risco'}`,
+          ticket: t
+        });
+      } else if (t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente') {
+        items.push({
+          id: `qt-${t.id}`,
+          kind: 'quote',
+          label: 'Orçamento pendente',
+          ticket: t
+        });
+      } else if (t.status === 'aberto' && !t.assigned_technician_id) {
+        items.push({
+          id: `un-${t.id}`,
+          kind: 'unassigned',
+          label: 'Sem técnico atribuído',
+          ticket: t
+        });
+      }
+    }
+    return items;
+  }, [tickets]);
+
   const handleSelectTab = (tab: UserRole) => {
     if (tab === 'ROLE_SCHOOL') {
       setActiveViewRole('ROLE_SCHOOL');
@@ -230,6 +282,106 @@ export const App: React.FC = () => {
 
           {/* NAVEGAÇÃO DE MÓDULOS (ESCOLA ABERTA / TÉCNICO & CENTRAL RESTRITOS) */}
           <div className="flex flex-wrap items-center gap-2">
+            {/* Sininho de Alertas em Tempo Real (Controladoria / Técnico) */}
+            {currentUser && (currentUser.role === 'ROLE_ADMIN' || currentUser.role === 'ROLE_TECH') && (
+              <div className="relative" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowAlertsPopover((prev) => !prev);
+                  }}
+                  className={`relative p-2 rounded-xl border transition-all shadow-2xs ${
+                    realtimeAlerts.length > 0
+                      ? 'bg-white hover:bg-amber-50 border-amber-300 text-amber-700'
+                      : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-500'
+                  }`}
+                  title="Alertas operacionais em tempo real"
+                  aria-label="Alertas operacionais"
+                >
+                  <Bell size={15} />
+                  {realtimeAlerts.length > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-extrabold flex items-center justify-center shadow-xs">
+                      {realtimeAlerts.length > 9 ? '9+' : realtimeAlerts.length}
+                    </span>
+                  )}
+                </button>
+
+                {showAlertsPopover && (
+                  <div className="absolute right-0 top-11 z-50 w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <Bell size={13} className="text-blue-600" />
+                        Alertas Operacionais ({realtimeAlerts.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAlertsPopover(false)}
+                        className="text-[11px] text-slate-400 hover:text-slate-700 font-semibold"
+                      >
+                        Fechar
+                      </button>
+                    </div>
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                      {realtimeAlerts.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-400">
+                          Tudo em dia! Nenhum chamado sem técnico ou com SLA em risco.
+                        </div>
+                      ) : (
+                        realtimeAlerts.slice(0, 8).map((al) => (
+                          <button
+                            key={al.id}
+                            type="button"
+                            onClick={() => {
+                              setViewingOsTicket(al.ticket);
+                              setShowAlertsPopover(false);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/50 transition-colors flex items-start gap-2.5"
+                          >
+                            <div
+                              className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
+                                al.kind === 'sla'
+                                  ? 'bg-rose-100 text-rose-600'
+                                  : al.kind === 'quote'
+                                  ? 'bg-amber-100 text-amber-600'
+                                  : 'bg-blue-100 text-blue-600'
+                              }`}
+                            >
+                              {al.kind === 'sla' ? <Clock size={12} /> : <AlertTriangle size={12} />}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-mono text-[11px] font-bold text-blue-700">
+                                  {al.ticket.protocol}
+                                </span>
+                                <span
+                                  className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-full ${
+                                    al.kind === 'sla'
+                                      ? 'bg-rose-50 text-rose-700'
+                                      : al.kind === 'quote'
+                                      ? 'bg-amber-50 text-amber-700'
+                                      : 'bg-blue-50 text-blue-700'
+                                  }`}
+                                >
+                                  {al.label}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-semibold text-slate-800 truncate">
+                                {al.ticket.school_name}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {al.ticket.title}
+                              </div>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Botão de Busca Global Rápida (Ctrl+K) */}
             <button
               type="button"
