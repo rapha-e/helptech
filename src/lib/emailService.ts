@@ -27,7 +27,7 @@ const STORAGE_KEY_EMAIL_LOGS = 'helptech_email_logs_v1';
 
 export interface EmailConfig {
   enabled: boolean;
-  provider: 'resend' | 'webhook' | 'simulated';
+  provider: 'gmail' | 'resend' | 'webhook' | 'simulated';
   resendApiKey?: string;
   fromEmail: string;
   webhookUrl?: string;
@@ -35,9 +35,9 @@ export interface EmailConfig {
 
 export const DEFAULT_EMAIL_CONFIG: EmailConfig = {
   enabled: true,
-  provider: (import.meta.env.VITE_EMAIL_PROVIDER as any) || 'simulated',
+  provider: (import.meta.env.VITE_EMAIL_PROVIDER as any) || 'gmail',
   resendApiKey: import.meta.env.VITE_RESEND_API_KEY || '',
-  fromEmail: import.meta.env.VITE_FROM_EMAIL || 'HelpTech Suporte <suporte@helptech.com.br>',
+  fromEmail: import.meta.env.VITE_FROM_EMAIL || 'HelpTech Informática <helptechinfoinformatica@gmail.com>',
   webhookUrl: import.meta.env.VITE_EMAIL_WEBHOOK_URL || ''
 };
 
@@ -316,8 +316,8 @@ export async function sendNewTicketNotificationEmails(params: {
     };
   }
 
-  // Envio Real via Serverless Function da Vercel (/api/send-email -> Resend API sem CORS e chave protegida no servidor)
-  if (config.provider === 'resend') {
+  // Envio Real via Serverless Function da Vercel (/api/send-email -> Gmail SMTP ou Resend)
+  if (config.provider === 'gmail' || config.provider === 'resend') {
     try {
       const res = await fetch('/api/send-email', {
         method: 'POST',
@@ -325,7 +325,7 @@ export async function sendNewTicketNotificationEmails(params: {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: config.fromEmail || 'HelpTech Informática <onboarding@resend.dev>',
+          from: config.fromEmail || `HelpTech Informática <${HELPTECH_CENTRAL_EMAIL}>`,
           to: recipients,
           subject,
           html: htmlBody,
@@ -338,19 +338,22 @@ export async function sendNewTicketNotificationEmails(params: {
         throw new Error(json?.error || `HTTP ${res.status}`);
       }
 
+      const providerLabel =
+        json?.provider === 'gmail_smtp' ? 'Gmail SMTP (Vercel)' : 'Resend API (Vercel)';
+
       recordEmailLog({
         recipients,
         subject,
         ticketProtocol: ticket.protocol,
         status: 'enviado',
-        provider: 'Vercel Serverless + Resend',
+        provider: providerLabel,
         messageId: json?.id
       });
 
       return {
         success: true,
         recipients,
-        message: `E-mails enviados com sucesso para: ${recipients.join(', ')}`
+        message: `E-mails enviados via ${providerLabel} para: ${recipients.join(', ')}`
       };
     } catch (err: any) {
       const errMsg = err?.message || 'Falha no envio via /api/send-email';
@@ -360,7 +363,7 @@ export async function sendNewTicketNotificationEmails(params: {
         subject,
         ticketProtocol: ticket.protocol,
         status: 'falha',
-        provider: 'Vercel Serverless + Resend',
+        provider: config.provider === 'gmail' ? 'Gmail SMTP (Vercel)' : 'Resend API (Vercel)',
         error: errMsg
       });
       return { success: false, recipients, message: errMsg };
@@ -368,4 +371,66 @@ export async function sendNewTicketNotificationEmails(params: {
   }
 
   return { success: true, recipients, message: 'Processamento concluído.' };
+}
+
+/**
+ * Dispara um e-mail de teste imediato pela rota /api/send-email para validar a configuração do Gmail na Vercel
+ */
+export async function sendTestEmail(targetEmail: string): Promise<{ success: boolean; message: string }> {
+  const cleanTarget = (targetEmail || HELPTECH_CENTRAL_EMAIL).trim();
+  const subject = '[TESTE] HelpTech Informática — Envio Automático via Gmail Ativo';
+  const html = `
+    <div style="font-family: Arial, sans-serif; padding: 20px; background: #f8fafc; color: #0f172a;">
+      <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px;">
+        <h2 style="margin: 0 0 8px; color: #1d4ed8;">HelpTech Informática</h2>
+        <p style="margin: 0 0 12px; font-size: 14px;">
+          Este é um <strong>e-mail de teste</strong> confirmando que o disparo automático via <strong>Gmail SMTP na Vercel</strong> está funcionando perfeitamente!
+        </p>
+        <p style="margin: 0; font-size: 12px; color: #64748b;">
+          Destinatário testado: <strong>${cleanTarget}</strong><br/>
+          Horário: ${new Date().toLocaleString('pt-BR')}
+        </p>
+      </div>
+    </div>
+  `.trim();
+
+  try {
+    const res = await fetch('/api/send-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: [cleanTarget],
+        subject,
+        html,
+        replyTo: HELPTECH_CENTRAL_EMAIL
+      })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || `HTTP ${res.status}`);
+    }
+    recordEmailLog({
+      recipients: [cleanTarget],
+      subject,
+      ticketProtocol: 'TESTE',
+      status: 'enviado',
+      provider: json?.provider === 'gmail_smtp' ? 'Gmail SMTP (Vercel)' : 'Resend API (Vercel)',
+      messageId: json?.id
+    });
+    return {
+      success: true,
+      message: `E-mail de teste entregue com sucesso para ${cleanTarget}! Confira sua caixa de entrada.`
+    };
+  } catch (err: any) {
+    const errMsg = err?.message || 'Erro ao conectar em /api/send-email.';
+    recordEmailLog({
+      recipients: [cleanTarget],
+      subject,
+      ticketProtocol: 'TESTE',
+      status: 'falha',
+      provider: 'Gmail SMTP (Vercel)',
+      error: errMsg
+    });
+    return { success: false, message: errMsg };
+  }
 }

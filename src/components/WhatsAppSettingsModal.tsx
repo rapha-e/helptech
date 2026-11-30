@@ -25,6 +25,7 @@ import {
   getEmailConfig,
   saveEmailConfig,
   getEmailLogs,
+  sendTestEmail,
   type EmailConfig,
   type EmailLogEntry
 } from '../lib/emailService';
@@ -48,6 +49,9 @@ export const WhatsAppSettingsModal: React.FC<WhatsAppSettingsModalProps> = ({ on
   // Status de salvamento
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveEmailSuccess, setSaveEmailSuccess] = useState(false);
+  const [testEmailTarget, setTestEmailTarget] = useState<string>(HELPTECH_CENTRAL_EMAIL);
+  const [isTestingEmail, setIsTestingEmail] = useState(false);
+  const [testEmailFeedback, setTestEmailFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -533,11 +537,25 @@ export const WhatsAppSettingsModal: React.FC<WhatsAppSettingsModalProps> = ({ on
                     Provedor de E-mails Transacionais
                   </span>
                   <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
-                    {emailConfig.provider === 'resend' ? 'Resend API Ativo' : 'Modo Simulado / Dev'}
+                    {emailConfig.provider === 'gmail' || emailConfig.provider === 'resend'
+                      ? 'Gmail SMTP / Vercel Ativo'
+                      : 'Modo Simulado / Dev'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEmailConfig({ ...emailConfig, provider: 'gmail' })}
+                    className={`text-left p-3 rounded-xl border-2 transition-all ${
+                      emailConfig.provider === 'gmail' || emailConfig.provider === 'resend'
+                        ? 'border-blue-500 bg-blue-50/50'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="font-extrabold text-slate-800 block text-xs">Gmail SMTP na Vercel (Produção)</span>
+                    <span className="text-[10.5px] text-slate-500">100% gratuito, sem domínio próprio, direto pelo Gmail oficial.</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setEmailConfig({ ...emailConfig, provider: 'simulated' })}
@@ -548,49 +566,66 @@ export const WhatsAppSettingsModal: React.FC<WhatsAppSettingsModalProps> = ({ on
                     }`}
                   >
                     <span className="font-extrabold text-slate-800 block text-xs">Modo Simulado / Dev</span>
-                    <span className="text-[10.5px] text-slate-500">Registra no histórico local sem custo de API.</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmailConfig({ ...emailConfig, provider: 'resend' })}
-                    className={`text-left p-3 rounded-xl border-2 transition-all ${
-                      emailConfig.provider === 'resend'
-                        ? 'border-blue-500 bg-blue-50/50'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <span className="font-extrabold text-slate-800 block text-xs">Resend API (Produção)</span>
-                    <span className="text-[10.5px] text-slate-500">Disparo real com alta entregabilidade via API key.</span>
+                    <span className="text-[10.5px] text-slate-500">Registra apenas no histórico local sem disparar e-mails reais.</span>
                   </button>
                 </div>
 
-                {emailConfig.provider === 'resend' && (
-                  <div className="space-y-2 pt-1 animate-fadeIn">
-                    <div>
-                      <label className="block font-semibold text-slate-600 text-[11px] mb-0.5">
-                        Resend API Key *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={emailConfig.resendApiKey || ''}
-                        onChange={(e) => setEmailConfig({ ...emailConfig, resendApiKey: e.target.value })}
-                        placeholder="re_123456789..."
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs focus:ring-2 focus:ring-blue-500"
-                      />
+                {(emailConfig.provider === 'gmail' || emailConfig.provider === 'resend') && (
+                  <div className="bg-white p-3 rounded-xl border border-blue-200 space-y-2 text-[11px] text-slate-700 animate-fadeIn">
+                    <div className="font-bold text-blue-900">
+                      Credenciais protegidas no servidor Vercel (`/api/send-email`):
                     </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 text-[11px] mb-0.5">
-                        Remetente Configurado (From)
-                      </label>
+                    <p className="text-slate-600 leading-relaxed">
+                      Configure <code className="bg-slate-100 px-1 py-0.5 rounded font-mono font-bold">GMAIL_USER</code> e{' '}
+                      <code className="bg-slate-100 px-1 py-0.5 rounded font-mono font-bold">GMAIL_APP_PASSWORD</code> (Senha de App de 16 letras do Google) em{' '}
+                      <strong>Vercel → Settings → Environment Variables</strong> e faça <strong>Redeploy</strong>.
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
                       <input
-                        type="text"
-                        value={emailConfig.fromEmail || ''}
-                        onChange={(e) => setEmailConfig({ ...emailConfig, fromEmail: e.target.value })}
-                        placeholder="HelpTech Notificações <notificacoes@helptech.com.br>"
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500"
+                        type="email"
+                        value={testEmailTarget}
+                        onChange={(e) => setTestEmailTarget(e.target.value)}
+                        placeholder="helptechinfoinformatica@gmail.com"
+                        className="flex-1 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none"
                       />
+                      <button
+                        type="button"
+                        disabled={isTestingEmail}
+                        onClick={async () => {
+                          setIsTestingEmail(true);
+                          setTestEmailFeedback(null);
+                          const res = await sendTestEmail(testEmailTarget);
+                          setTestEmailFeedback({
+                            type: res.success ? 'success' : 'error',
+                            message: res.message
+                          });
+                          setEmailLogs(getEmailLogs());
+                          setIsTestingEmail(false);
+                        }}
+                        className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shrink-0"
+                      >
+                        {isTestingEmail ? (
+                          <>
+                            <RefreshCw size={12} className="animate-spin" /> Enviando...
+                          </>
+                        ) : (
+                          <>
+                            <Send size={12} /> Testar E-mail Agora
+                          </>
+                        )}
+                      </button>
                     </div>
+                    {testEmailFeedback && (
+                      <div
+                        className={`p-2 rounded-lg text-[11px] font-semibold ${
+                          testEmailFeedback.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-rose-50 text-rose-800 border border-rose-200'
+                        }`}
+                      >
+                        {testEmailFeedback.message}
+                      </div>
+                    )}
                   </div>
                 )}
 
