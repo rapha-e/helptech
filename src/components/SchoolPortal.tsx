@@ -416,17 +416,17 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
         </div>
       )}
 
-      {/* Top Banner Otimizado */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-5 shadow-lg border border-slate-800">
+      {/* Top Banner Otimizado (Offwhite Harmonizado) */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#f8f9fb] text-slate-900 p-5 shadow-xs border border-slate-200/90">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-semibold mb-1.5 border border-blue-400/30">
+            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold mb-1.5 border border-blue-200">
               <SchoolIcon size={13} /> Portal das Unidades Escolares
             </div>
-            <h2 className="text-xl font-bold tracking-tight text-white">
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
               Abertura & Acompanhamento de Atendimento Técnico
             </h2>
-            <p className="text-slate-300 text-xs mt-0.5">
+            <p className="text-slate-500 text-xs mt-0.5">
               Suporte de TI e manutenção para as Coordenações Regionais de Ensino (CREs) do DF.
             </p>
           </div>
@@ -436,8 +436,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
               onClick={() => setActiveTab('abrir')}
               className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                 activeTab === 'abrir'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
               }`}
             >
               <Sparkles size={14} /> Abrir Chamado (3 Passos)
@@ -446,8 +446,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
               onClick={() => setActiveTab('rastrear')}
               className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                 activeTab === 'rastrear'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
               }`}
             >
               <Search size={14} /> Acompanhar Meus Chamados ({userMyTickets.length})

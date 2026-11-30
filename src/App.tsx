@@ -190,22 +190,22 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-800">
 
-      {/* HEADER INSTITUCIONAL GLOBAL */}
-      <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-40 shadow-md">
+      {/* HEADER INSTITUCIONAL GLOBAL (OFFWHITE HARMONIZADO COM A PÁGINA) */}
+      <header className="bg-[#f8f9fb]/95 backdrop-blur-md text-slate-800 border-b border-slate-200/90 sticky top-0 z-40 shadow-2xs">
         <div className="w-full px-3 sm:px-5 lg:px-6 py-2 flex flex-col md:flex-row items-center justify-between gap-2.5">
           {/* Marca / Identidade */}
           <div className="flex items-center gap-3">
             <img
               src="/helptech-logo.png"
               alt="HelpTech Informática"
-              className="w-11 h-11 rounded-xl object-contain bg-slate-800 border border-slate-700 shadow-md shrink-0"
+              className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0"
             />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-extrabold text-base tracking-tight text-white">
+                <h1 className="font-extrabold text-base tracking-tight text-slate-900">
                   HelpTech Informática
                 </h1>
-                <span className="text-[10px] bg-blue-500/20 text-blue-300 font-bold px-2 py-0.5 rounded border border-blue-400/30">
+                <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded border border-blue-200">
                   v2.0 Master
                 </span>
                 <button
@@ -213,15 +213,15 @@ export const App: React.FC = () => {
                   title="Clique para sincronizar os dados do sistema"
                   className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border transition-all ${
                     remoteStatus === 'conectado'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30 hover:bg-emerald-500/30'
-                      : 'bg-amber-500/20 text-amber-300 border-amber-400/30 hover:bg-amber-500/30'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
                   }`}
                 >
                   <RefreshCw size={10} className={isSyncing ? 'animate-spin' : ''} />
                   <span>{remoteStatus === 'conectado' ? 'Online' : 'Local'}</span>
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-500">
                 Service Desk & Field Service Inteligente
               </p>
             </div>
@@ -233,24 +233,24 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowCommandPalette(true)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs transition-all"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-600 hover:text-slate-900 border border-slate-200 shadow-2xs text-xs transition-all"
               title="Busca global instantânea (Ctrl+K ou /)"
             >
-              <Search size={13} className="text-blue-400" />
+              <Search size={13} className="text-blue-600" />
               <span className="hidden lg:inline">Busca rápida...</span>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-slate-900 text-slate-400 rounded border border-slate-700">
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-slate-100 text-slate-500 rounded border border-slate-200">
                 Ctrl+K
               </kbd>
             </button>
 
-            <div className="flex items-center gap-1.5 bg-slate-800 p-1 rounded-2xl border border-slate-700 shadow-inner">
+            <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-2xl border border-slate-200/80">
               <button
                 type="button"
                 onClick={() => handleSelectTab('ROLE_SCHOOL')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                   activeViewRole === 'ROLE_SCHOOL'
-                    ? 'bg-blue-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
                 title="Acesso Público para Abertura e Consulta de Chamados"
               >
@@ -263,8 +263,8 @@ export const App: React.FC = () => {
                 onClick={() => handleSelectTab('ROLE_TECH')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                   activeViewRole === 'ROLE_TECH'
-                    ? 'bg-emerald-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
                 title="Área do Técnico de Campo"
               >
@@ -277,8 +277,8 @@ export const App: React.FC = () => {
                 onClick={() => handleSelectTab('ROLE_ADMIN')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                   activeViewRole === 'ROLE_ADMIN'
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
                 title="Painel de Gestão e Controladoria HelpTech"
               >
@@ -293,17 +293,17 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAuthModal(true)}
-                  className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 hover:text-white border border-slate-700 transition-all shadow-inner"
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-white hover:bg-slate-50 text-xs text-slate-700 border border-slate-200 transition-all shadow-2xs"
                   title="Detalhes da Sessão Ativa"
                 >
                   <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center text-[10px] font-bold text-white shrink-0">
                     <User size={12} />
                   </div>
                   <div className="text-left hidden sm:block">
-                    <div className="font-bold text-[11px] text-white leading-tight truncate max-w-[130px]">
+                    <div className="font-bold text-[11px] text-slate-900 leading-tight truncate max-w-[130px]">
                       {currentUser.name}
                     </div>
-                    <div className="text-[9.5px] text-slate-400 truncate max-w-[130px]">
+                    <div className="text-[9.5px] text-slate-500 truncate max-w-[130px]">
                       {currentUser.role === 'ROLE_ADMIN'
                         ? 'Controladoria HelpTech'
                         : currentUser.role === 'ROLE_TECH'
@@ -317,7 +317,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-bold transition-colors shadow-sm"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold transition-colors shadow-2xs"
                   title="Encerrar sessão de forma segura"
                 >
                   <LogOut size={13} />
@@ -495,7 +495,7 @@ export const App: React.FC = () => {
       <ToastContainer />
 
       {/* FOOTER */}
-      <footer className="bg-slate-900 border-t border-slate-800 text-slate-400 py-2.5 text-center text-[11px]">
+      <footer className="bg-[#f8f9fb] border-t border-slate-200 text-slate-500 py-2.5 text-center text-[11px]">
         <div className="w-full px-3 sm:px-5 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
