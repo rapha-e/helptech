@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { toast } from './toast';
 import type {
   Ticket,
   Technician,
@@ -1082,7 +1083,7 @@ export function useAppStore() {
     const transitionVal = validateStateTransition(target.status, 'aguardando_orcamento', { quoteData: data });
     if (!transitionVal.valid) {
       console.warn('Orçamento rejeitado pela máquina de estados:', transitionVal.error);
-      alert(transitionVal.error || 'Dados do orçamento inválidos.');
+      toast.warning(transitionVal.error || 'Dados do orçamento inválidos.', 'Orçamento inválido');
       return;
     }
 
@@ -1269,14 +1270,14 @@ export function useAppStore() {
     if (!target) return false;
 
     if (target.status === 'aguardando_orcamento' || (target.quote && target.quote.status === 'pendente')) {
-      alert('Atenção: Este chamado possui um orçamento pendente de aprovação! O orçamento precisa ser aprovado pelo cliente antes de concluir a Ordem de Serviço.');
+      toast.warning('Este chamado possui um orçamento pendente de aprovação! O cliente precisa aprová-lo antes de concluir a OS.', 'Orçamento Pendente');
       return false;
     }
 
     const transitionVal = validateStateTransition(target.status, 'concluido', { completionData: data });
     if (!transitionVal.valid) {
       console.warn('Conclusão rejeitada pela máquina de estados:', transitionVal.error);
-      alert(transitionVal.error || 'Não foi possível validar os dados de conclusão da OS.');
+      toast.warning(transitionVal.error || 'Não foi possível validar os dados de conclusão da OS.', 'Conclusão bloqueada');
       return false;
     }
 
@@ -1600,7 +1601,7 @@ export function useAppStore() {
       targetTicket &&
       (targetTicket.status === 'aguardando_orcamento' || (targetTicket.quote && targetTicket.quote.status === 'pendente'))
     ) {
-      alert('Atenção: Este chamado possui um orçamento pendente de aprovação! Aprove o orçamento antes de concluir a Ordem de Serviço.');
+      toast.warning('Este chamado possui um orçamento pendente de aprovação! Aprove o orçamento antes de concluir a OS.', 'Aprovação necessária');
       return;
     }
 

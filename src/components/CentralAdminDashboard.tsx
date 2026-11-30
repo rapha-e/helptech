@@ -38,9 +38,17 @@ import {
   Clock,
   Star,
   Package,
-  MessageSquare
+  MessageSquare,
+  MoreVertical,
+  List,
+  LayoutGrid,
+  Minimize2,
+  Maximize2,
+  Zap,
+  ArrowRight
 } from 'lucide-react';
 import { WhatsAppSettingsModal } from './WhatsAppSettingsModal';
+import { toast } from '../lib/toast';
 import {
   calculateTicketSla,
   calculateSlaReport,
@@ -168,6 +176,12 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
   const [selectedCre, setSelectedCre] = useState<string>('todas');
   const [selectedUrgency, setSelectedUrgency] = useState<string>('todas');
   const [searchKanbanQuery, setSearchKanbanQuery] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [openMenuTicketId, setOpenMenuTicketId] = useState<string | null>(null);
+  const [draggedTicketId, setDraggedTicketId] = useState<string | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+  const [listSortBy, setListSortBy] = useState<'created' | 'urgency' | 'school' | 'status'>('urgency');
 
   // Estado para simulação de despacho
   const [simSchoolId, setSimSchoolId] = useState<string>(schools[0]?.id || '');
@@ -190,7 +204,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
     const tId = explicitTechId || ticket.assigned_technician_id;
     const tech = technicians.find((tc) => tc.id === tId);
     if (!tech || !tech.phone) {
-      alert('Técnico sem telefone WhatsApp cadastrado.');
+      toast.warning('Técnico sem telefone WhatsApp cadastrado.');
       return;
     }
     const cleanPhone = tech.phone.replace(/\D/g, '');
@@ -261,7 +275,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
       editingTicket.status !== 'cancelado' &&
       editTicketForm.notes.trim().length < 5
     ) {
-      alert('Para cancelar a OS, descreva o motivo do cancelamento no campo de notas/parecer (mínimo 5 caracteres).');
+      toast.warning('Para cancelar a OS, descreva o motivo no campo de notas/parecer (mínimo 5 caracteres).');
       return;
     }
 
@@ -324,13 +338,44 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
         `Cancelar a OS ${ticket.protocol}?\n\nInforme o motivo do cancelamento (obrigatório, ficará registrado no histórico):`
       );
       if (!reason || reason.trim().length < 5) {
-        if (reason !== null) alert('Informe um motivo com pelo menos 5 caracteres para cancelar a OS.');
+        if (reason !== null) toast.warning('Informe um motivo com pelo menos 5 caracteres para cancelar a OS.');
         return;
       }
       onAdminUpdateTicket(ticket.id, { status: 'cancelado', notes: `OS cancelada: ${reason.trim()}` });
+      toast.info(`OS ${ticket.protocol} cancelada.`);
       return;
     }
     onAdminUpdateTicket(ticket.id, { status: targetStatus });
+    const stageLabel = KANBAN_STAGES_FLOW.find((s) => s.status === targetStatus)?.label || targetStatus;
+    toast.success(`${ticket.protocol} movida para ${stageLabel}`);
+  };
+
+  // Drag & Drop entre colunas do Kanban
+  const handleDropTicketOnColumn = (colId: string) => {
+    setDragOverColId(null);
+    if (!draggedTicketId) return;
+    const ticket = tickets.find((t) => t.id === draggedTicketId);
+    setDraggedTicketId(null);
+    if (!ticket) return;
+
+    const colStatusMap: Record<string, Ticket['status']> = {
+      triagem: 'aberto',
+      despachado: 'despachado',
+      diagnostico: 'em_atendimento',
+      em_execucao: 'em_atendimento',
+      concluido: 'concluido'
+    };
+    const targetStatus = colStatusMap[colId];
+    if (!targetStatus) return;
+
+    if (targetStatus === 'concluido' && ticket.quote && ticket.quote.status === 'pendente') {
+      toast.warning('Aprove o orçamento pendente antes de concluir esta OS.', 'Orçamento Pendente');
+      return;
+    }
+
+    if (ticket.status !== targetStatus) {
+      handleQuickMoveStage(ticket, targetStatus);
+    }
   };
 
   // Arquivo/Histórico de OS encerradas (Concluídas antigas e Canceladas)
@@ -421,12 +466,12 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
   const handleSaveTech = (e: React.FormEvent) => {
     e.preventDefault();
     if (!techForm.name.trim() || !techForm.phone.trim() || !techForm.email.trim()) {
-      alert('Por favor, preencha todos os campos obrigatórios.');
+      toast.warning('Por favor, preencha todos os campos obrigatórios.');
       return;
     }
 
     if (!editingTech && (!techForm.password || techForm.password.trim().length < 6)) {
-      alert('A senha de acesso do novo técnico deve ter no mínimo 6 caracteres.');
+      toast.warning('A senha de acesso do novo técnico deve ter no mínimo 6 caracteres.');
       return;
     }
 
@@ -477,12 +522,12 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
   const handleSaveUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!userForm.name.trim() || !userForm.email.trim() || !userForm.phone.trim()) {
-      alert('Por favor, preencha todos os campos obrigatórios.');
+      toast.warning('Por favor, preencha todos os campos obrigatórios.');
       return;
     }
 
     if (!editingUser && (!userForm.password || userForm.password.trim().length < 6)) {
-      alert('A senha de acesso do novo administrador/usuário deve ter no mínimo 6 caracteres.');
+      toast.warning('A senha de acesso do novo administrador/usuário deve ter no mínimo 6 caracteres.');
       return;
     }
 
@@ -824,7 +869,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
               </select>
             </div>
 
-            <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -833,6 +878,48 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                 placeholder="Buscar por protocolo, escola, técnico ou problema..."
                 className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none"
               />
+            </div>
+
+            {/* Alternador de Visão (Kanban vs. Lista Express) e Densidade */}
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('kanban')}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    viewMode === 'kanban'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Visão em Quadro Kanban (suporta arrastar e soltar)"
+                >
+                  <LayoutGrid size={12} /> Kanban
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all ${
+                    viewMode === 'list'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                  title="Visão em Lista Express ordenável"
+                >
+                  <List size={12} /> Lista
+                </button>
+              </div>
+
+              {viewMode === 'kanban' && (
+                <button
+                  type="button"
+                  onClick={() => setDensity(density === 'comfortable' ? 'compact' : 'comfortable')}
+                  className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                  title={density === 'comfortable' ? 'Alternar para Modo Compacto' : 'Alternar para Modo Confortável'}
+                >
+                  {density === 'comfortable' ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                  <span className="hidden xl:inline">{density === 'comfortable' ? 'Compactar' : 'Expandir'}</span>
+                </button>
+              )}
             </div>
 
             <div className="ml-auto flex items-center gap-1.5">
@@ -1019,12 +1106,178 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
             </div>
           )}
 
-          {/* Colunas do Kanban (altura ajustada à tela, rolagem interna por coluna, sem espaço vazio) */}
+          {/* VISÃO LISTA EXPRESS (ORDENÁVEL E COMPACTA) */}
+          {viewMode === 'list' ? (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden animate-fadeIn">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-700">
+                  Lista Express de Chamados Ativos ({filteredTickets.filter((t) => !['concluido', 'cancelado'].includes(t.status)).length})
+                </span>
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500">Ordenar por:</span>
+                  {[
+                    { id: 'urgency', label: 'Urgência' },
+                    { id: 'created', label: 'Mais Recentes' },
+                    { id: 'school', label: 'Escola' },
+                    { id: 'status', label: 'Etapa' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setListSortBy(opt.id as any)}
+                      className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
+                        listSortBy === opt.id
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50/70 text-[10.5px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2.5">Protocolo</th>
+                      <th className="px-3 py-2.5">Escola / CRE</th>
+                      <th className="px-3 py-2.5">Problema</th>
+                      <th className="px-3 py-2.5">Urgência & SLA</th>
+                      <th className="px-3 py-2.5">Técnico</th>
+                      <th className="px-3 py-2.5">Etapa</th>
+                      <th className="px-3 py-2.5 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTickets
+                      .filter((t) => !['concluido', 'cancelado'].includes(t.status))
+                      .sort((a, b) => {
+                        if (listSortBy === 'urgency') {
+                          const w: Record<string, number> = { critica: 0, alta: 1, media: 2, baixa: 3 };
+                          return (w[a.urgency_level] ?? 9) - (w[b.urgency_level] ?? 9);
+                        }
+                        if (listSortBy === 'school') return a.school_name.localeCompare(b.school_name);
+                        if (listSortBy === 'status') return a.status.localeCompare(b.status);
+                        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+                      })
+                      .map((ticket) => {
+                        const sla = calculateTicketSla(ticket);
+                        return (
+                          <tr key={ticket.id} className="hover:bg-blue-50/30 transition-colors">
+                            <td className="px-3 py-2.5 font-mono font-bold text-blue-700 whitespace-nowrap">
+                              {ticket.protocol}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="font-semibold text-slate-800 truncate max-w-[240px]" title={ticket.school_name}>
+                                {ticket.school_name}
+                              </div>
+                              <div className="text-[10.5px] text-slate-400">CRE {ticket.cre_name}</div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="font-medium text-slate-800 truncate max-w-[260px]" title={ticket.title}>
+                                {ticket.title}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                    ticket.urgency_level === 'critica'
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : ticket.urgency_level === 'alta'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {ticket.urgency_level}
+                                </span>
+                                <span className={`inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.5 rounded border ${sla.badgeColor}`}>
+                                  <Clock size={9} /> {sla.label}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              {ticket.assigned_technician_name ? (
+                                <span className="font-medium text-slate-700">{ticket.assigned_technician_name}</span>
+                              ) : (
+                                <span className="text-amber-700 font-semibold text-[11px]">Sem técnico</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <select
+                                value={ticket.status}
+                                onChange={(e) => handleQuickMoveStage(ticket, e.target.value as Ticket['status'])}
+                                className="text-[11px] font-semibold bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 cursor-pointer"
+                              >
+                                {KANBAN_STAGES_FLOW.map((st) => (
+                                  <option
+                                    key={st.status}
+                                    value={st.status}
+                                    disabled={st.status === 'concluido' && Boolean(ticket.quote && ticket.quote.status === 'pendente')}
+                                  >
+                                    {st.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                {ticket.assigned_technician_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSendTechWhatsAppAlert(ticket)}
+                                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10.5px] font-semibold"
+                                    title="Enviar alerta WhatsApp ao técnico"
+                                  >
+                                    WhatsApp
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditTicketModal(ticket)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-semibold"
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onViewOS(ticket)}
+                                  className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10.5px] font-semibold"
+                                >
+                                  Ver OS →
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+          /* Colunas do Kanban (100% fluido, Drag & Drop nativo e altura ajustada à tela) */
           <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 items-start">
             {kanbanColumns.map((col) => (
               <div
                 key={col.id}
-                className="bg-slate-100/90 rounded-2xl p-2 border border-slate-200 flex flex-col md:max-h-[calc(100vh-230px)]"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverColId !== col.id) setDragOverColId(col.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverColId === col.id) setDragOverColId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropTicketOnColumn(col.id);
+                }}
+                className={`rounded-2xl p-2 border flex flex-col md:max-h-[calc(100vh-225px)] transition-colors ${
+                  dragOverColId === col.id
+                    ? 'bg-blue-50/90 border-blue-400 ring-2 ring-blue-300/60'
+                    : 'bg-slate-100/90 border-slate-200'
+                }`}
               >
                 <div
                   className={`px-3 py-1.5 mb-2 rounded-xl border flex items-center justify-between shrink-0 ${col.bgHeader}`}
@@ -1068,371 +1321,364 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                         ✓ Ver OS Assinada
                       </button>
                     </div>
-                  ) : (
+                  ) : (() => {
+                    const sla = calculateTicketSla(ticket);
+                    const isPausedState = ['visita_agendada', 'aguardando_peca', 'aguardando_terceiro'].includes(ticket.status);
+                    const isWaitingQuote = ticket.status === 'aguardando_orcamento';
+                    const hasPendingQuote = Boolean(ticket.quote && ticket.quote.status === 'pendente');
+                    const mainIdx = MAIN_WORKFLOW_STEPS.findIndex((s) => s.status === ticket.status);
+                    const prevStep = mainIdx > 0 ? MAIN_WORKFLOW_STEPS[mainIdx - 1] : null;
+                    const nextStep =
+                      mainIdx >= 0 && mainIdx < MAIN_WORKFLOW_STEPS.length - 1
+                        ? MAIN_WORKFLOW_STEPS[mainIdx + 1]
+                        : null;
+                    const isMenuOpen = openMenuTicketId === ticket.id;
+
+                    return (
                     <div
                       key={ticket.id}
-                      className="bg-white p-3.5 rounded-xl shadow-sm border border-slate-200 hover:border-blue-400 transition-all space-y-2 group"
+                      draggable
+                      onDragStart={() => setDraggedTicketId(ticket.id)}
+                      onDragEnd={() => {
+                        setDraggedTicketId(null);
+                        setDragOverColId(null);
+                      }}
+                      className={`bg-white rounded-xl shadow-xs border border-slate-200 hover:border-blue-400 hover:shadow-sm transition-all relative group cursor-grab active:cursor-grabbing ${
+                        density === 'compact' ? 'p-2.5 space-y-1.5' : 'p-3 space-y-2'
+                      } ${draggedTicketId === ticket.id ? 'opacity-50 ring-2 ring-blue-400' : ''}`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] font-bold text-blue-700">
-                          {ticket.protocol}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
-                            ticket.urgency_level === 'critica'
-                              ? 'bg-rose-100 text-rose-800'
-                              : ticket.urgency_level === 'alta'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {ticket.urgency_level}
-                        </span>
-                      </div>
-
-                      <h5 className="font-bold text-xs text-slate-800 leading-snug line-clamp-2">
-                        {ticket.title}
-                      </h5>
-
-                      <div className="text-[11px] text-slate-500 space-y-0.5">
-                        <div className="truncate font-medium text-slate-700">
-                          {ticket.school_name}
+                      {/* Cabeçalho do Card: Protocolo + Urgência + Menu Rápido (...) */}
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono text-[11px] font-bold text-blue-700 truncate">
+                            {ticket.protocol}
+                          </span>
+                          <span
+                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0 ${
+                              ticket.urgency_level === 'critica'
+                                ? 'bg-rose-100 text-rose-800'
+                                : ticket.urgency_level === 'alta'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {ticket.urgency_level}
+                          </span>
                         </div>
-                        <div className="text-[10px] text-slate-400">CRE {ticket.cre_name}</div>
+
+                        <div className="relative shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setOpenMenuTicketId(isMenuOpen ? null : ticket.id)}
+                            className={`p-1 rounded-lg transition-colors ${
+                              isMenuOpen
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-400 hover:text-slate-800 hover:bg-slate-100'
+                            }`}
+                            title="Mais ações do chamado"
+                            aria-label="Mais ações"
+                          >
+                            <MoreVertical size={13} />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div className="absolute right-0 top-7 z-30 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1 text-[11px] animate-fadeIn">
+                              {prevStep && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleQuickMoveStage(ticket, prevStep.status);
+                                    setOpenMenuTicketId(null);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-2"
+                                >
+                                  ◀ Retornar p/ {prevStep.label.split('. ')[1] || prevStep.label}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setChangingTechTicketId(ticket.id);
+                                  setOpenMenuTicketId(null);
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-2"
+                              >
+                                <Wrench size={12} className="text-blue-600" />
+                                {ticket.assigned_technician_name ? 'Trocar Técnico' : 'Atribuir Técnico'}
+                              </button>
+                              {ticket.assigned_technician_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleSendTechWhatsAppAlert(ticket);
+                                    setOpenMenuTicketId(null);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 text-emerald-700 flex items-center gap-2 font-medium"
+                                >
+                                  <MessageSquare size={12} /> Enviar WhatsApp Técnico
+                                </button>
+                              )}
+                              {ticket.status === 'em_atendimento' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleQuickMoveStage(ticket, 'aguardando_peca');
+                                      setOpenMenuTicketId(null);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-purple-50 text-purple-700 flex items-center gap-2"
+                                  >
+                                    ⏸️ Pausar (Aguardando Peça)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleQuickMoveStage(ticket, 'aguardando_terceiro');
+                                      setOpenMenuTicketId(null);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-purple-50 text-purple-700 flex items-center gap-2"
+                                  >
+                                    ⏸️ Pausar (Terceiro)
+                                  </button>
+                                </>
+                              )}
+                              {onAddTicketNote && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddingNoteTicketId(ticket.id);
+                                    setOpenMenuTicketId(null);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-2"
+                                >
+                                  <Plus size={12} className="text-slate-500" /> Inserir Nota Rápida
+                                </button>
+                              )}
+                              <div className="my-1 border-t border-slate-100" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleOpenEditTicketModal(ticket);
+                                  setOpenMenuTicketId(null);
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-2"
+                              >
+                                <Edit size={12} className="text-slate-500" /> Editar OS Completa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onViewOS(ticket);
+                                  setOpenMenuTicketId(null);
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-blue-50 text-blue-700 flex items-center gap-2 font-semibold"
+                              >
+                                Ver OS Oficial →
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {(() => {
-                        const sla = calculateTicketSla(ticket);
-                        return (
-                          <div className="flex items-center gap-1">
-                            <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded border ${sla.badgeColor}`}>
-                              <Clock size={9} />
-                              <span>{sla.label}</span>
-                            </span>
-                          </div>
-                        );
-                      })()}
+                      {/* Título e Escola */}
+                      <div>
+                        <h5 className="font-bold text-xs text-slate-800 leading-snug line-clamp-2">
+                          {ticket.title}
+                        </h5>
+                        <div className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-between gap-1">
+                          <span className="truncate font-medium text-slate-700" title={ticket.school_name}>
+                            {ticket.school_name}
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{ticket.cre_name}</span>
+                        </div>
+                      </div>
 
-                      {ticket.notes && (
+                      {/* Badge SLA + Técnico em 1 linha limpa */}
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                        <span className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded border ${sla.badgeColor}`}>
+                          <Clock size={9} />
+                          <span>{sla.label}</span>
+                        </span>
+                        {ticket.assigned_technician_name && (
+                          <span className="text-[10px] text-slate-600 font-medium truncate max-w-[130px]" title={`Técnico: ${ticket.assigned_technician_name}`}>
+                            👷 {ticket.assigned_technician_name}
+                          </span>
+                        )}
+                      </div>
+
+                      {density === 'comfortable' && ticket.notes && (
                         <div className="text-[10px] bg-amber-50/90 p-1.5 rounded-lg border border-amber-200 text-amber-950 line-clamp-2" title={ticket.notes}>
                           <span className="font-bold text-amber-800">📝 Parecer:</span> {ticket.notes}
                         </div>
                       )}
 
-                      {/* Gestão Universal de Técnico Atribuído */}
-                      <div className="pt-2 border-t border-slate-100">
-                        {ticket.assigned_technician_name ? (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-1 text-[10px] bg-slate-50 p-1.5 rounded-lg border border-slate-200">
-                              <div className="truncate text-slate-700">
-                                <span className="text-slate-400 font-semibold">Técnico:</span>{' '}
-                                <strong className="text-slate-900">{ticket.assigned_technician_name}</strong>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                {ticket.status !== 'concluido' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSendTechWhatsAppAlert(ticket)}
-                                    title="Enviar alerta de OS com link de Aceite/Recusa no WhatsApp do técnico"
-                                    className="px-1.5 py-0.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded text-[9px] font-bold transition-colors"
-                                  >
-                                    📲 WhatsApp
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setChangingTechTicketId(
-                                      changingTechTicketId === ticket.id ? null : ticket.id
-                                    )
-                                  }
-                                  className="px-1.5 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[9px] font-bold transition-colors"
-                                >
-                                  {changingTechTicketId === ticket.id ? 'Fechar' : 'Trocar'}
-                                </button>
-                              </div>
-                            </div>
+                      {/* Status de Diagnóstico ou Execução Aprovada (compacto) */}
+                      {ticket.quote && ticket.quote.status === 'aprovado' && (
+                        <div className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[9.5px] font-bold text-emerald-800 flex items-center justify-between">
+                          <span>🛠️ Orç. Aprovado</span>
+                          <span>R$ {ticket.quote.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      )}
 
-                            {changingTechTicketId === ticket.id && (
-                              <div className="p-2 bg-blue-50/70 border border-blue-200 rounded-lg space-y-1.5 animate-fadeIn">
-                                <label className="text-[10px] font-bold text-blue-900 block">
-                                  Trocar Técnico da OS em Andamento:
-                                </label>
-                                <select
-                                  value={
-                                    cardTechSelect[ticket.id] ||
-                                    ticket.assigned_technician_id ||
-                                    technicians[0]?.id ||
-                                    ''
-                                  }
-                                  onChange={(e) =>
-                                    setCardTechSelect({
-                                      ...cardTechSelect,
-                                      [ticket.id]: e.target.value
-                                    })
-                                  }
-                                  className="w-full text-[10px] p-1 border rounded bg-white truncate text-slate-800"
-                                >
-                                  {technicians.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                      {t.name} ({t.primary_cre_name})
-                                    </option>
-                                  ))}
-                                </select>
-                                <div className="grid grid-cols-2 gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const techId =
-                                        cardTechSelect[ticket.id] ||
-                                        ticket.assigned_technician_id ||
-                                        technicians[0]?.id;
-                                      if (techId) handleQuickAssignOrSwapTech(ticket.id, techId, false);
-                                    }}
-                                    className="py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[9.5px] font-bold shadow-xs"
-                                  >
-                                    Salvar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const techId =
-                                        cardTechSelect[ticket.id] ||
-                                        ticket.assigned_technician_id ||
-                                        technicians[0]?.id;
-                                      if (techId) handleQuickAssignOrSwapTech(ticket.id, techId, true);
-                                    }}
-                                    className="py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[9.5px] font-bold shadow-xs"
-                                  >
-                                    📲 Salvar + WhatsApp
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5 bg-amber-50 p-2 rounded-lg border border-amber-300">
-                            <div className="flex items-center gap-1 text-[10px] font-bold text-amber-900">
-                              <AlertTriangle size={12} className="text-amber-600 shrink-0" />
-                              <span>⚠️ Sem Técnico Atribuído</span>
-                            </div>
-                            <select
-                              value={cardTechSelect[ticket.id] || technicians[0]?.id || ''}
-                              onChange={(e) =>
-                                setCardTechSelect({
-                                  ...cardTechSelect,
-                                  [ticket.id]: e.target.value
-                                })
-                              }
-                              className="w-full text-[10px] p-1 border border-amber-300 rounded bg-white truncate text-slate-800"
+                      {/* Inline: Trocar/Atribuir Técnico (só aparece quando acionado) */}
+                      {changingTechTicketId === ticket.id && (
+                        <div className="p-2 bg-blue-50/80 border border-blue-200 rounded-xl space-y-1.5 animate-fadeIn">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-bold text-blue-900">
+                              Selecionar Técnico:
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setChangingTechTicketId(null)}
+                              className="text-slate-400 hover:text-slate-700"
                             >
-                              {technicians.map((t) => (
-                                <option key={t.id} value={t.id}>
-                                  {t.name} ({t.primary_cre_name})
-                                </option>
-                              ))}
-                            </select>
-                            <div className="grid grid-cols-2 gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const techId = cardTechSelect[ticket.id] || technicians[0]?.id;
-                                  if (techId) handleQuickAssignOrSwapTech(ticket.id, techId, false);
-                                }}
-                                className="py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9.5px] font-bold shadow-xs"
-                              >
-                                Atribuir
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const techId = cardTechSelect[ticket.id] || technicians[0]?.id;
-                                  if (techId) handleQuickAssignOrSwapTech(ticket.id, techId, true);
-                                }}
-                                className="py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[9.5px] font-bold shadow-xs"
-                              >
-                                📲 Atribuir + WhatsApp
-                              </button>
-                            </div>
+                              <X size={12} />
+                            </button>
                           </div>
-                        )}
-                      </div>
-
-                      {/* Controle de Etapas Inteligente (Fluxo Direto s/ forçar Peça ou Terceiro) */}
-                      {(() => {
-                        const isPausedState = ['visita_agendada', 'aguardando_peca', 'aguardando_terceiro'].includes(ticket.status);
-                        const isWaitingQuote = ticket.status === 'aguardando_orcamento';
-                        const hasPendingQuote = Boolean(ticket.quote && ticket.quote.status === 'pendente');
-
-                        if (isPausedState) {
-                          const pauseLabel =
-                            ticket.status === 'aguardando_peca'
-                              ? '⏸️ Pausado: Aguardando Peça'
-                              : ticket.status === 'aguardando_terceiro'
-                              ? '⏸️ Pausado: Aguardando Terceiro'
-                              : '📅 Pausado: Visita Agendada';
-
-                          return (
-                            <div className="pt-1.5 space-y-1.5">
-                              <div className="px-2 py-1 bg-purple-50 border border-purple-200 rounded-lg text-[10px] font-bold text-purple-900 flex items-center justify-between">
-                                <span>{pauseLabel}</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickMoveStage(ticket, 'em_atendimento')}
-                                className="w-full py-1.5 px-2 text-[10px] font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs flex items-center justify-center gap-1 transition-colors"
-                              >
-                                ▶️ Retomar Atendimento
-                              </button>
-                            </div>
-                          );
-                        }
-
-                        if (isWaitingQuote) {
-                          return null; // O card já exibe os botões de Aprovar / Reprovar / WhatsApp logo abaixo
-                        }
-
-                        const mainIdx = MAIN_WORKFLOW_STEPS.findIndex((s) => s.status === ticket.status);
-                        const currentLabel =
-                          MAIN_WORKFLOW_STEPS[mainIdx]?.label ||
-                          KANBAN_STAGES_FLOW.find((s) => s.status === ticket.status)?.label ||
-                          ticket.status;
-                        const prevStep = mainIdx > 0 ? MAIN_WORKFLOW_STEPS[mainIdx - 1] : null;
-                        const nextStep =
-                          mainIdx >= 0 && mainIdx < MAIN_WORKFLOW_STEPS.length - 1
-                            ? MAIN_WORKFLOW_STEPS[mainIdx + 1]
-                            : null;
-
-                        return (
-                          <div className="pt-1.5 space-y-1">
-                            <div className="flex items-center justify-between gap-1.5 text-[10px]">
-                              <span className="text-slate-400 font-semibold shrink-0">Etapa:</span>
-                              <select
-                                value={ticket.status}
-                                onChange={(e) =>
-                                  handleQuickMoveStage(ticket, e.target.value as Ticket['status'])
+                          <select
+                            value={
+                              cardTechSelect[ticket.id] ||
+                              ticket.assigned_technician_id ||
+                              technicians[0]?.id ||
+                              ''
+                            }
+                            onChange={(e) =>
+                              setCardTechSelect({
+                                ...cardTechSelect,
+                                [ticket.id]: e.target.value
+                              })
+                            }
+                            className="w-full text-[10.5px] p-1.5 border border-blue-200 rounded-lg bg-white truncate text-slate-800"
+                          >
+                            {technicians.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name} ({t.primary_cre_name})
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const techId =
+                                  cardTechSelect[ticket.id] ||
+                                  ticket.assigned_technician_id ||
+                                  technicians[0]?.id;
+                                if (techId) {
+                                  handleQuickAssignOrSwapTech(ticket.id, techId, false);
+                                  toast.success(`Técnico atribuído à OS ${ticket.protocol}!`);
                                 }
-                                title={currentLabel}
-                                className="flex-1 min-w-0 font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] truncate cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              >
-                                {KANBAN_STAGES_FLOW.map((st) => (
-                                  <option
-                                    key={st.status}
-                                    value={st.status}
-                                    disabled={st.status === 'concluido' && hasPendingQuote}
-                                  >
-                                    {st.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            {ticket.status === 'em_atendimento' && (!ticket.quote || ticket.quote.status !== 'aprovado') && (
-                              <div className="px-2 py-0.5 bg-purple-50 border border-purple-200 rounded text-[9.5px] font-bold text-purple-800 flex items-center justify-between">
-                                <span>🔍 Check-in Realizado • Em Diagnóstico</span>
-                              </div>
-                            )}
-
-                            {ticket.quote && ticket.quote.status === 'aprovado' && (
-                              <div className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-[9.5px] font-bold text-emerald-800 flex items-center justify-between">
-                                <span>🛠️ Em Execução (Orç. Aprovado)</span>
-                                <span>R$ {ticket.quote.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                              </div>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-1">
-                              <button
-                                type="button"
-                                disabled={!prevStep}
-                                onClick={() => prevStep && handleQuickMoveStage(ticket, prevStep.status)}
-                                className="py-1 px-1.5 text-[9.5px] font-bold bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded border border-slate-200 flex items-center justify-center gap-1 transition-colors"
-                                title={prevStep ? `Voltar para: ${prevStep.label}` : 'Primeira etapa'}
-                              >
-                                ◀ Retornar
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!nextStep || (nextStep.status === 'concluido' && hasPendingQuote)}
-                                onClick={() => nextStep && handleQuickMoveStage(ticket, nextStep.status)}
-                                className="py-1 px-1.5 text-[9.5px] font-bold bg-blue-50 hover:bg-blue-100 disabled:opacity-40 text-blue-700 rounded border border-blue-200 flex items-center justify-center gap-1 transition-colors"
-                                title={
-                                  nextStep?.status === 'concluido' && hasPendingQuote
-                                    ? 'Aprove o orçamento antes de concluir'
-                                    : nextStep
-                                    ? `Avançar para: ${nextStep.label}`
-                                    : 'Etapa concluída'
+                              }}
+                              className="py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold"
+                            >
+                              Salvar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const techId =
+                                  cardTechSelect[ticket.id] ||
+                                  ticket.assigned_technician_id ||
+                                  technicians[0]?.id;
+                                if (techId) {
+                                  handleQuickAssignOrSwapTech(ticket.id, techId, true);
+                                  toast.success(`Técnico atribuído e alerta WhatsApp aberto!`);
                                 }
-                              >
-                                {nextStep ? `Ir p/ ${nextStep.label.split('. ')[1] || nextStep.label} ▶` : 'Concluído ✓'}
-                              </button>
-                            </div>
-
-                            {/* Opções rápidas de Pausa se estiver em Atendimento */}
-                            {ticket.status === 'em_atendimento' && (
-                              <div className="flex items-center gap-1 pt-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickMoveStage(ticket, 'aguardando_peca')}
-                                  className="flex-1 py-0.5 px-1 text-[9px] font-semibold bg-slate-50 hover:bg-purple-50 text-slate-600 hover:text-purple-700 rounded border border-slate-200 transition-colors"
-                                  title="Pausar chamado para aguardar peça"
-                                >
-                                  ⏸️ Pausar (Peça)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickMoveStage(ticket, 'aguardando_terceiro')}
-                                  className="flex-1 py-0.5 px-1 text-[9px] font-semibold bg-slate-50 hover:bg-purple-50 text-slate-600 hover:text-purple-700 rounded border border-slate-200 transition-colors"
-                                  title="Pausar chamado para aguardar terceiro"
-                                >
-                                  ⏸️ Pausar (Terceiro)
-                                </button>
-                              </div>
-                            )}
+                              }}
+                              className="py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold"
+                            >
+                              📲 + WhatsApp
+                            </button>
                           </div>
-                        );
-                      })()}
+                        </div>
+                      )}
 
-                      {/* Decisão rápida de Orçamento + Envio WhatsApp no Kanban */}
-                      {ticket.status === 'aguardando_orcamento' && ticket.quote && ticket.quote.status === 'pendente' && (
-                        <div className="pt-2 border-t border-amber-200 bg-amber-50/90 p-2.5 rounded-xl space-y-1.5">
-                          <div className="flex items-center justify-between text-[10px] font-bold text-amber-950">
-                            <span>💰 Orçamento: R$ {ticket.quote.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                            <span className="text-amber-700 font-semibold">{ticket.quote.items.length} item(ns)</span>
-                          </div>
+                      {/* Inline: Nota Rápida (só aparece quando acionado pelo menu ...) */}
+                      {onAddTicketNote && addingNoteTicketId === ticket.id && (
+                        <div className="flex gap-1 animate-fadeIn">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={cardQuickNote[ticket.id] || ''}
+                            onChange={(e) =>
+                              setCardQuickNote({ ...cardQuickNote, [ticket.id]: e.target.value })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && (cardQuickNote[ticket.id] || '').trim()) {
+                                e.preventDefault();
+                                onAddTicketNote(ticket.id, cardQuickNote[ticket.id].trim());
+                                setCardQuickNote({ ...cardQuickNote, [ticket.id]: '' });
+                                setAddingNoteTicketId(null);
+                                toast.success('Nota registrada na OS!');
+                              } else if (e.key === 'Escape') {
+                                setAddingNoteTicketId(null);
+                              }
+                            }}
+                            placeholder="Digite a nota e pressione Enter..."
+                            className="flex-1 text-[10.5px] p-1.5 border border-blue-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          />
                           <button
                             type="button"
                             onClick={() => {
-                              const cleanPhone = ticket.requester_phone.replace(/\D/g, '');
-                              const fullPhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
-                              const approvalLink = `${window.location.origin}/?protocol=${encodeURIComponent(ticket.protocol)}`;
-                              const itemsList = ticket.quote!.items
-                                .map((it) => `• ${it.quantity}x ${it.item_name}: R$ ${it.subtotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`)
-                                .join('\n');
-                              const text = [
-                                `Olá *${ticket.requester_name}* (${ticket.school_name})!`,
-                                `Segue o orçamento da OS *${ticket.protocol}* (HELP TECH INFO):`,
-                                ``,
-                                `*Diagnóstico:* ${ticket.quote!.technical_diagnosis}`,
-                                `*Itens:*`,
-                                itemsList,
-                                `*TOTAL:* *R$ ${ticket.quote!.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}*`,
-                                ``,
-                                `👉 *Aprove ou analise online pelo link:*`,
-                                approvalLink
-                              ].join('\n');
-                              window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`, '_blank');
+                              const txt = (cardQuickNote[ticket.id] || '').trim();
+                              if (txt) {
+                                onAddTicketNote(ticket.id, txt);
+                                setCardQuickNote({ ...cardQuickNote, [ticket.id]: '' });
+                                toast.success('Nota registrada na OS!');
+                              }
+                              setAddingNoteTicketId(null);
                             }}
-                            className="w-full py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold rounded-lg shadow-2xs flex items-center justify-center gap-1 transition-colors"
+                            className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[10px] font-bold"
                           >
-                            📲 Enviar Orçamento p/ Cliente (WhatsApp)
+                            OK
                           </button>
+                        </div>
+                      )}
+
+                      {/* AÇÃO PRINCIPAL CONTEXTUAL (1 Ação Limpa por Status) */}
+                      {isWaitingQuote && ticket.quote && ticket.quote.status === 'pendente' ? (
+                        <div className="pt-2 border-t border-amber-200 bg-amber-50/90 p-2 rounded-xl space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-amber-950">
+                            <span>💰 R$ {ticket.quote.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cleanPhone = ticket.requester_phone.replace(/\D/g, '');
+                                const fullPhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
+                                const approvalLink = `${window.location.origin}/?protocol=${encodeURIComponent(ticket.protocol)}`;
+                                const itemsList = ticket.quote!.items
+                                  .map((it) => `• ${it.quantity}x ${it.item_name}: R$ ${it.subtotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`)
+                                  .join('\n');
+                                const text = [
+                                  `Olá *${ticket.requester_name}* (${ticket.school_name})!`,
+                                  `Segue o orçamento da OS *${ticket.protocol}* (HELP TECH INFO):`,
+                                  ``,
+                                  `*Diagnóstico:* ${ticket.quote!.technical_diagnosis}`,
+                                  `*Itens:*`,
+                                  itemsList,
+                                  `*TOTAL:* *R$ ${ticket.quote!.total_amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}*`,
+                                  ``,
+                                  `👉 *Aprove ou analise online pelo link:*`,
+                                  approvalLink
+                                ].join('\n');
+                                window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`, '_blank');
+                              }}
+                              className="text-emerald-700 hover:underline font-bold"
+                              title="Enviar orçamento por WhatsApp para a escola"
+                            >
+                              📲 WhatsApp
+                            </button>
+                          </div>
                           <div className="flex gap-1">
                             <button
                               type="button"
-                              onClick={() => onDecideQuote(ticket.id, true, 'Aprovado (Controladoria / Cliente)')}
-                              className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg shadow-xs"
+                              onClick={() => {
+                                onDecideQuote(ticket.id, true, 'Aprovado (Controladoria / Cliente)');
+                                toast.success(`Orçamento da OS ${ticket.protocol} aprovado!`);
+                              }}
+                              className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg shadow-2xs"
                             >
-                              ✅ Aprovar
+                              ✓ Aprovar
                             </button>
                             <button
                               type="button"
@@ -1440,91 +1686,92 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                                 setRejectingQuoteTicket(ticket);
                                 setQuoteDecisionReason('');
                               }}
-                              className="flex-1 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg shadow-xs"
+                              className="flex-1 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold rounded-lg shadow-2xs"
                             >
-                              ❌ Reprovar
+                              ✕ Reprovar
                             </button>
                           </div>
                         </div>
-                      )}
-
-                      {/* Adicionar Nota Rápida direto no Card */}
-                      {onAddTicketNote && (
-                        <div className="pt-1">
-                          {addingNoteTicketId === ticket.id ? (
-                            <div className="flex gap-1 animate-fadeIn">
-                              <input
-                                type="text"
-                                value={cardQuickNote[ticket.id] || ''}
-                                onChange={(e) =>
-                                  setCardQuickNote({ ...cardQuickNote, [ticket.id]: e.target.value })
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && (cardQuickNote[ticket.id] || '').trim()) {
-                                    e.preventDefault();
-                                    onAddTicketNote(ticket.id, cardQuickNote[ticket.id].trim());
-                                    setCardQuickNote({ ...cardQuickNote, [ticket.id]: '' });
-                                    setAddingNoteTicketId(null);
-                                  }
-                                }}
-                                placeholder="Digite uma nota rápida..."
-                                className="flex-1 text-[10px] p-1 border border-slate-300 rounded bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const txt = (cardQuickNote[ticket.id] || '').trim();
-                                  if (txt) {
-                                    onAddTicketNote(ticket.id, txt);
-                                    setCardQuickNote({ ...cardQuickNote, [ticket.id]: '' });
-                                  }
-                                  setAddingNoteTicketId(null);
-                                }}
-                                className="px-2 py-1 bg-blue-600 text-white rounded text-[9.5px] font-bold"
-                              >
-                                OK
-                              </button>
-                            </div>
-                          ) : (
+                      ) : !ticket.assigned_technician_name && changingTechTicketId !== ticket.id ? (
+                        <div className="pt-1.5 border-t border-slate-100 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setChangingTechTicketId(ticket.id)}
+                            className="flex-1 py-1.5 px-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 shadow-2xs transition-colors"
+                          >
+                            <Zap size={11} /> Atribuir Técnico
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onViewOS(ticket)}
+                            className="py-1.5 px-2.5 text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+                          >
+                            OS
+                          </button>
+                        </div>
+                      ) : isPausedState ? (
+                        <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
+                          <div className="px-2 py-1 bg-purple-50 border border-purple-200 rounded-lg text-[10px] font-bold text-purple-900">
+                            {ticket.status === 'aguardando_peca'
+                              ? '⏸️ Aguardando Peça'
+                              : ticket.status === 'aguardando_terceiro'
+                              ? '⏸️ Aguardando Terceiro'
+                              : '📅 Visita Agendada'}
+                          </div>
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setAddingNoteTicketId(ticket.id)}
-                              className="w-full py-1 text-[9.5px] font-semibold text-slate-500 hover:text-blue-700 hover:bg-blue-50/60 rounded border border-dashed border-slate-200 transition-colors"
+                              onClick={() => handleQuickMoveStage(ticket, 'em_atendimento')}
+                              className="flex-1 py-1.5 px-2 text-[10.5px] font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-2xs transition-colors"
                             >
-                              + Inserir Nota no Chamado
+                              ▶ Retomar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onViewOS(ticket)}
+                              className="py-1.5 px-2.5 text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+                            >
+                              OS
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="pt-1.5 border-t border-slate-100 flex items-center gap-1.5">
+                          {nextStep && (
+                            <button
+                              type="button"
+                              disabled={nextStep.status === 'concluido' && hasPendingQuote}
+                              onClick={() => handleQuickMoveStage(ticket, nextStep.status)}
+                              className="flex-1 py-1.5 px-2 text-[10.5px] font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg flex items-center justify-center gap-1 shadow-2xs transition-colors truncate"
+                              title={`Avançar para ${nextStep.label}`}
+                            >
+                              <span className="truncate">{nextStep.label.split('. ')[1] || nextStep.label}</span>
+                              <ArrowRight size={11} className="shrink-0" />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => onViewOS(ticket)}
+                            className="py-1.5 px-2.5 text-[10.5px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors shrink-0"
+                          >
+                            Ver OS
+                          </button>
                         </div>
                       )}
-
-                      <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditTicketModal(ticket)}
-                          className="flex-1 py-1 px-2 text-center text-[10px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors flex items-center justify-center gap-1"
-                        >
-                          <Edit size={11} className="text-slate-500" /> Editar OS
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onViewOS(ticket)}
-                          className="flex-1 py-1 px-2 text-center text-[10px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded transition-colors truncate"
-                        >
-                          Ver OS Oficial →
-                        </button>
-                      </div>
                     </div>
-                  ))}
+                    );
+                  })())}
 
                   {col.items.length === 0 && (
                     <div className="p-4 text-center text-xs text-slate-400 italic">
-                      Nenhum chamado neste status
+                      Arraste um chamado para cá ou aguarde novas OS
                     </div>
                   )}
                 </div>
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
@@ -1807,7 +2054,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                 type="button"
                 onClick={() => {
                   if (!navigator.geolocation) {
-                    alert('Geolocalização não suportada neste navegador.');
+                    toast.warning('Geolocalização não suportada neste navegador.');
                     return;
                   }
                   navigator.geolocation.getCurrentPosition(
@@ -1817,9 +2064,10 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                         lng: Number(pos.coords.longitude.toFixed(6)),
                         label: 'Minha Localização GPS Atual'
                       });
+                      toast.success('Localização GPS capturada com sucesso!');
                     },
                     () => {
-                      alert('Não foi possível obter o GPS atual. Verifique a permissão de localização do navegador.');
+                      toast.error('Não foi possível obter o GPS atual. Verifique a permissão de localização do navegador.');
                     },
                     { enableHighAccuracy: true, timeout: 8000 }
                   );
@@ -2603,8 +2851,9 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                           latitude: Number(pos.coords.latitude.toFixed(6)),
                           longitude: Number(pos.coords.longitude.toFixed(6))
                         });
+                        toast.success('Coordenadas GPS preenchidas!');
                       },
-                      () => alert('Permissão de GPS negada ou indisponível no navegador.')
+                      () => toast.error('Permissão de GPS negada ou indisponível no navegador.')
                     );
                   }}
                   className="text-[10px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 bg-blue-50 px-2 py-0.5 rounded border border-blue-200"

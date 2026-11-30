@@ -9,6 +9,7 @@ import { compressImageToWebP } from '../lib/geoEngine';
 import { ticketSubmissionSchema } from '../lib/schemas';
 import type { TicketSubmissionData } from '../lib/schemas';
 import confetti from 'canvas-confetti';
+import { toast } from '../lib/toast';
 import {
   School as SchoolIcon,
   CheckCircle2,
@@ -858,6 +859,93 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                 {/* ETAPA 2: DEFEITO & SLA */}
                 {step === 2 && (
                   <div className="space-y-4 animate-fadeIn">
+                    {/* Chips de Problemas Frequentes (Preenchimento Express em 1 Clique) */}
+                    <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-blue-900 uppercase tracking-wider flex items-center gap-1.5">
+                          <Sparkles size={13} className="text-blue-600" />
+                          Atalhos Rápidos — Problemas Mais Comuns (1 clique)
+                        </span>
+                        <span className="text-[10px] text-blue-700/80 hidden sm:inline">
+                          Preenche automaticamente título, urgência e diagnóstico inicial
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          {
+                            label: '🌐 Sem Internet / Wi-Fi',
+                            title: 'Sem acesso à internet / rede indisponível',
+                            desc: 'A unidade escolar está sem conexão de internet/Wi-Fi. Já verificamos cabos e tomadas do roteador, mas o sinal não restabeleceu.',
+                            urgency: 'alta' as const,
+                            catMatch: /rede|internet|wi-?fi|conect/i
+                          },
+                          {
+                            label: '🖥️ PC Não Liga',
+                            title: 'Computador não liga / sem sinal de vídeo',
+                            desc: 'O computador do setor não apresenta sinal de vídeo ou não liga ao pressionar o botão de energia. Testado em outra tomada sem sucesso.',
+                            urgency: 'alta' as const,
+                            catMatch: /hardware|computador|desktop|equipamento/i
+                          },
+                          {
+                            label: '🖨️ Impressora Travada',
+                            title: 'Impressora não imprime / erro de comunicação',
+                            desc: 'A impressora não está respondendo aos comandos de impressão ou apresenta luz de erro/atolamento no painel.',
+                            urgency: 'media' as const,
+                            catMatch: /impress|perif/i
+                          },
+                          {
+                            label: '⚡ Nobreak / Energia',
+                            title: 'Falha elétrica ou nobreak apitando no setor de TI',
+                            desc: 'Equipamento de energia/nobreak está emitindo alerta sonoro contínuo ou desligando repentinamente os computadores.',
+                            urgency: 'critica' as const,
+                            catMatch: /energ|nobreak|el[eé]tr|infra/i
+                          },
+                          {
+                            label: '📽️ Projetor / Datashow',
+                            title: 'Projetor sem imagem ou falha de conexão',
+                            desc: 'O projetor da sala de aula não projeta imagem ou não reconhece o cabo HDMI/VGA conectado ao notebook.',
+                            urgency: 'media' as const,
+                            catMatch: /projet|audio|hardware|sala/i
+                          },
+                          {
+                            label: '🔐 Sistema / Lentidão',
+                            title: 'Sistema travando ou erro ao fazer login',
+                            desc: 'O computador apresenta extrema lentidão ou erro no sistema operacional/programas escolares impedindo o uso normal.',
+                            urgency: 'media' as const,
+                            catMatch: /soft|sistema|login|suporte/i
+                          }
+                        ].map((chip) => {
+                          const isSelected = formData.title === chip.title;
+                          return (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() => {
+                                const matchedCat =
+                                  categories.find((c) => chip.catMatch.test(c.name)) || categories[0];
+                                setFormData({
+                                  ...formData,
+                                  category_id: matchedCat?.id || formData.category_id,
+                                  urgency_level: chip.urgency,
+                                  title: chip.title,
+                                  description: chip.desc
+                                });
+                                setFormErrors((prev) => ({ ...prev, title: '', description: '' }));
+                                toast.info('Modelo preenchido! Confira os detalhes ou informe o patrimônio.');
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${
+                                isSelected
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                  : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:text-blue-700 hover:bg-blue-50/40'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">

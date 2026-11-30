@@ -1,8 +1,11 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useAppStore } from './lib/store';
 import type { Ticket } from './data/seedData';
 import type { AuthUserProfile, UserRole } from './lib/authService';
 import { getStoredSession, signOut } from './lib/authService';
+import { ToastContainer } from './components/ToastContainer';
+import { GlobalCommandPalette } from './components/GlobalCommandPalette';
+import { toast } from './lib/toast';
 import {
   Building2,
   Smartphone,
@@ -11,7 +14,8 @@ import {
   User,
   RefreshCw,
   LogIn,
-  LogOut
+  LogOut,
+  Search
 } from 'lucide-react';
 
 // Code-splitting via React.lazy para máxima performance em conexões móveis e carregamento instantâneo
@@ -73,6 +77,27 @@ export const App: React.FC = () => {
     return false;
   });
   const [viewingOsTicket, setViewingOsTicket] = useState<Ticket | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
+
+  // Atalho global Ctrl+K / Cmd+K ou '/' para Busca Instantânea
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !showCommandPalette) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !(e.target as HTMLElement)?.isContentEditable) {
+          e.preventDefault();
+          setShowCommandPalette(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [showCommandPalette]);
 
   const {
     tickets,
@@ -167,7 +192,7 @@ export const App: React.FC = () => {
 
       {/* HEADER INSTITUCIONAL GLOBAL */}
       <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-40 shadow-md">
-        <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2 flex flex-col md:flex-row items-center justify-between gap-2.5">
+        <div className="w-full px-3 sm:px-5 lg:px-6 py-2 flex flex-col md:flex-row items-center justify-between gap-2.5">
           {/* Marca / Identidade */}
           <div className="flex items-center gap-3">
             <img
@@ -203,7 +228,21 @@ export const App: React.FC = () => {
           </div>
 
           {/* NAVEGAÇÃO DE MÓDULOS (ESCOLA ABERTA / TÉCNICO & CENTRAL RESTRITOS) */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Botão de Busca Global Rápida (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setShowCommandPalette(true)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs transition-all"
+              title="Busca global instantânea (Ctrl+K ou /)"
+            >
+              <Search size={13} className="text-blue-400" />
+              <span className="hidden lg:inline">Busca rápida...</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-slate-900 text-slate-400 rounded border border-slate-700">
+                Ctrl+K
+              </kbd>
+            </button>
+
             <div className="flex items-center gap-1.5 bg-slate-800 p-1 rounded-2xl border border-slate-700 shadow-inner">
               <button
                 type="button"
@@ -300,8 +339,8 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* ÁREA DE CONTEÚDO PRINCIPAL (ESCOLA ABERTA / RESTRIÇÃO CONDICIONAL POR ABA) */}
-      <main className="flex-1 w-full max-w-[1920px] mx-auto px-2.5 sm:px-4 lg:px-6 py-2.5">
+      {/* ÁREA DE CONTEÚDO PRINCIPAL (100% FLUIDA SEM MARGENS OCIOSAS) */}
+      <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-3">
         <Suspense fallback={<ViewSkeletonFallback />}>
           {/* MÓDULO 1: UNIDADES ESCOLARES (100% PÚBLICO E ABERTO) */}
           {activeViewRole === 'ROLE_SCHOOL' && (
@@ -437,9 +476,27 @@ export const App: React.FC = () => {
         )}
       </Suspense>
 
+      {/* BUSCA GLOBAL INSTANTÂNEA (CTRL+K) */}
+      <GlobalCommandPalette
+        isOpen={showCommandPalette}
+        onClose={() => setShowCommandPalette(false)}
+        tickets={tickets}
+        technicians={technicians}
+        schools={schools}
+        onViewOS={(ticket) => setViewingOsTicket(ticket)}
+        onSelectRoleTab={handleSelectTab}
+        onRefreshData={() => {
+          refreshData();
+          toast.info('Sincronizando dados do sistema...');
+        }}
+      />
+
+      {/* SISTEMA GLOBAL DE TOASTS NÃO-BLOQUEANTES */}
+      <ToastContainer />
+
       {/* FOOTER */}
       <footer className="bg-slate-900 border-t border-slate-800 text-slate-400 py-2.5 text-center text-[11px]">
-        <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-4 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <div className="w-full px-3 sm:px-5 lg:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>HelpTech Informática &bull; Sistema Proprietário de Gestão de Suporte & Field Service</span>

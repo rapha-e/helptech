@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { toast } from '../lib/toast';
 import type { Technician, Ticket, School } from '../data/seedData';
 import type { QuoteSubmissionData, TicketCompletionData } from '../lib/schemas';
 import { SignaturePad } from './SignaturePad';
@@ -381,23 +382,23 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
 
   const handleFinalizeService = (ticketId: string) => {
     if (!currentTech) {
-      alert('Selecione o técnico responsável.');
+      toast.warning('Selecione o técnico responsável.');
       return;
     }
     if (!serviceSummary.trim() || serviceSummary.trim().length < 3) {
-      alert('Preencha o resumo do serviço executado (mínimo 3 caracteres).');
+      toast.warning('Preencha o resumo do serviço executado (mínimo 3 caracteres).');
       return;
     }
     if (!schoolRepName.trim() || schoolRepName.trim().length < 2) {
-      alert('Preencha o nome do responsável / cliente que conferiu o serviço.');
+      toast.warning('Preencha o nome do responsável / cliente que conferiu o serviço.');
       return;
     }
     if (!schoolRepDoc.trim() || schoolRepDoc.trim().length < 2) {
-      alert('Informe a matrícula, RG ou CPF do responsável.');
+      toast.warning('Informe a matrícula, RG ou CPF do responsável.');
       return;
     }
     if (!signatureSvg || signatureSvg.trim().length < 5) {
-      alert('Por favor, colete a assinatura digital na tela antes de concluir.');
+      toast.warning('Colete a assinatura digital na tela antes de concluir.');
       return;
     }
 
@@ -922,7 +923,7 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
                     <button
                       onClick={() => {
                         if (ticket.quote && ticket.quote.status === 'pendente') {
-                          alert('Atenção: O orçamento deste chamado ainda está pendente de aprovação pelo cliente.');
+                          toast.warning('O orçamento deste chamado ainda está pendente de aprovação pelo cliente.', 'Orçamento Pendente');
                           return;
                         }
                         setCompletionTicketId(ticket.id);
