@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type {
   School,
   TicketCategory,
@@ -151,14 +151,51 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
 
 
   // Atualiza escola quando a CRE muda (mantém escola limpa para seleção)
+  const selectedCreNameRef = useRef<string>('');
+  const selectedSchoolNameRef = useRef<string>('');
+
   const handleCreChange = (newCreId: string) => {
+    const reg = regions.find((r) => r.id === newCreId);
+    selectedCreNameRef.current = reg?.name || '';
+    selectedSchoolNameRef.current = '';
     setSelectedCreId(newCreId);
     setSchoolSearch('');
     setFormData((prev) => ({ ...prev, school_id: '' }));
+    setFormErrors((prev) => ({ ...prev, cre: '', school_id: '' }));
   };
 
-  // Recupera rascunho salvo do localStorage ao montar (garante que CRE e escola NÃO venham pré-selecionadas)
+  // Reconcilia IDs caso regions/schools sejam atualizados pelo Supabase (ID local -> UUID remoto) sem perder a seleção do usuário
   useEffect(() => {
+    if (selectedCreId && !regions.some((r) => r.id === selectedCreId) && selectedCreNameRef.current) {
+      const matchedReg = regions.find(
+        (r) => r.name.toLowerCase() === selectedCreNameRef.current.toLowerCase()
+      );
+      if (matchedReg) {
+        setSelectedCreId(matchedReg.id);
+      }
+    }
+  }, [regions, selectedCreId]);
+
+  useEffect(() => {
+    if (
+      formData.school_id &&
+      !schools.some((s) => s.id === formData.school_id) &&
+      selectedSchoolNameRef.current
+    ) {
+      const matchedSch = schools.find(
+        (s) => s.name.toLowerCase() === selectedSchoolNameRef.current.toLowerCase()
+      );
+      if (matchedSch) {
+        setFormData((prev) => ({ ...prev, school_id: matchedSch.id }));
+      }
+    }
+  }, [schools, formData.school_id]);
+
+  // Recupera rascunho salvo do localStorage APENAS UMA VEZ ao montar (nunca reseta após sync de categorias)
+  const draftLoadedRef = useRef(false);
+  useEffect(() => {
+    if (draftLoadedRef.current) return;
+    draftLoadedRef.current = true;
     try {
       const savedDraft = localStorage.getItem(DRAFT_KEY);
       if (savedDraft) {
@@ -168,19 +205,30 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
           requester_name: parsed.requester_name || '',
           requester_role: parsed.requester_role || 'Diretor(a) Escolar',
           requester_phone: parsed.requester_phone || '',
-          category_id: parsed.category_id || categories[0]?.id || '',
+          requester_email: parsed.requester_email || '',
+          category_id: parsed.category_id || prev.category_id || '',
           title: parsed.title || '',
           description: parsed.description || '',
           equipment_patrimony: parsed.equipment_patrimony || '',
           urgency_level: parsed.urgency_level || 'media',
-          // Nunca pré-seleciona escola automaticamente: o usuário deve sempre escolher a CRE primeiro
+          // Nunca pré-seleciona escola automaticamente ao abrir a página pela primeira vez
           school_id: ''
         }));
-        setSelectedCreId('');
       }
     } catch {
       console.warn('Rascunho não encontrado');
     }
+  }, []);
+
+  // Garante categoria padrão apenas se o campo estiver vazio ou com ID antigo após sincronização
+  useEffect(() => {
+    if (categories.length === 0) return;
+    setFormData((prev) => {
+      if (prev.category_id && categories.some((c) => c.id === prev.category_id)) {
+        return prev;
+      }
+      return { ...prev, category_id: categories[0].id };
+    });
   }, [categories]);
 
   // Salva rascunho continuamente
@@ -691,9 +739,13 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
 
                         <select
                           value={formData.school_id}
-                          onChange={(e) =>
-                            setFormData({ ...formData, school_id: e.target.value })
-                          }
+                          onChange={(e) => {
+                            const newSchId = e.target.value;
+                            const schObj = schools.find((s) => s.id === newSchId);
+                            selectedSchoolNameRef.current = schObj?.name || '';
+                            setFormData((prev) => ({ ...prev, school_id: newSchId }));
+                            setFormErrors((prev) => ({ ...prev, school_id: '' }));
+                          }}
                           disabled={!selectedCreId}
                           className="w-full p-2.5 text-xs bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-semibold text-slate-900 shadow-sm disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                         >
