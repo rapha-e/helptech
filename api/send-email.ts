@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 
+declare const process: { env: Record<string, string | undefined> };
+
 /**
  * Vercel Serverless Function — Disparo Seguro de E-mails Transacionais (HelpTech Informática)
  *
