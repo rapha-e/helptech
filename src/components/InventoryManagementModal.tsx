@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Package, AlertTriangle, Plus, Search, X, Edit, Trash2 } from 'lucide-react';
 import type { InventoryItem } from '../data/seedData';
+import { toast } from '../lib/toast';
 
 interface InventoryManagementModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export const InventoryManagementModal: React.FC<InventoryManagementModalProps> =
   const [searchTerm, setSearchTerm] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     sku: '',
     name: '',
@@ -401,18 +403,37 @@ export const InventoryManagementModal: React.FC<InventoryManagementModalProps> =
                           <Edit size={14} />
                         </button>
                         {onDeleteItem && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Deseja excluir o item "${item.name}" (${item.sku}) do almoxarifado?`)) {
-                                onDeleteItem(item.id);
-                              }
-                            }}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="Excluir peça do almoxarifado"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          confirmDeleteItemId === item.id ? (
+                            <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-1.5 py-0.5 animate-fadeIn">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteItem(item.id);
+                                  setConfirmDeleteItemId(null);
+                                  toast.success(`Item "${item.name}" removido do almoxarifado.`);
+                                }}
+                                className="px-1.5 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
+                              >
+                                Excluir
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteItemId(null)}
+                                className="px-1.5 py-0.5 bg-white hover:bg-slate-100 text-slate-600 rounded text-[10px] font-semibold"
+                              >
+                                Não
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteItemId(item.id)}
+                              className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Excluir peça do almoxarifado"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )
                         )}
                       </div>
                     </td>

@@ -154,6 +154,8 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
   const [refusalReason, setRefusalReason] = useState<string>('');
   const [refusalModalTicketId, setRefusalModalTicketId] = useState<string | null>(null);
   const [techNoteInputs, setTechNoteInputs] = useState<Record<string, string>>({});
+  const [rejectQuoteModalTicket, setRejectQuoteModalTicket] = useState<Ticket | null>(null);
+  const [rejectQuoteReason, setRejectQuoteReason] = useState<string>('Orçamento não autorizado pelo cliente.');
 
   // Sincroniza o técnico selecionado quando a lista remota carrega e o ID anterior não existir
   useEffect(() => {
@@ -748,6 +750,82 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
           </div>
         )}
 
+        {/* CARTÃO DE FOCO RÁPIDO DO CHAMADO ATUAL (ROTA GPS WAZE / GOOGLE MAPS EM 1 TOQUE) */}
+        {techTab === 'ativos' && inProgressTickets.length > 0 && (() => {
+          const focusTicket = inProgressTickets[0];
+          const matchedSchool = schools.find((s) => s.id === focusTicket.school_id || s.name === focusTicket.school_name);
+          const hasCoords = matchedSchool?.latitude !== undefined && matchedSchool?.longitude !== undefined;
+          const gmapsUrl = hasCoords
+            ? `https://www.google.com/maps/dir/?api=1&destination=${matchedSchool!.latitude},${matchedSchool!.longitude}`
+            : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${focusTicket.school_name}, ${focusTicket.school_address}, Brasília - DF`)}`;
+          const wazeUrl = hasCoords
+            ? `https://waze.com/ul?ll=${matchedSchool!.latitude},${matchedSchool!.longitude}&navigate=yes`
+            : `https://waze.com/ul?q=${encodeURIComponent(`${focusTicket.school_name} ${focusTicket.school_address}`)}&navigate=yes`;
+
+          return (
+            <div className="bg-gradient-to-br from-slate-900 to-blue-950 text-white rounded-3xl p-4 shadow-xl border border-blue-800/60 space-y-3 animate-fadeIn">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-200 border border-blue-400/30">
+                  <Navigation size={11} /> Chamado em Foco
+                </span>
+                <span className="font-mono text-[11px] font-bold text-blue-300">{focusTicket.protocol}</span>
+              </div>
+              <div>
+                <h4 className="font-bold text-sm text-white leading-snug">{focusTicket.school_name}</h4>
+                <p className="text-[11px] text-slate-300 mt-0.5 truncate">{focusTicket.school_address} • CRE {focusTicket.cre_name}</p>
+                <p className="text-[11px] text-blue-200 font-medium mt-1 truncate">🛠️ {focusTicket.title}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <a
+                  href={gmapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-colors"
+                >
+                  <Navigation size={14} /> Google Maps
+                </a>
+                <a
+                  href={wazeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 bg-sky-500 hover:bg-sky-400 text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 shadow transition-colors"
+                >
+                  <MapPin size={14} /> Abrir Waze
+                </a>
+              </div>
+              {focusTicket.status === 'em_deslocamento' && currentTech && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fallbackLat = matchedSchool?.latitude ?? currentTech.latitude;
+                    const fallbackLng = matchedSchool?.longitude ?? currentTech.longitude;
+                    const runCheckIn = (lat: number, lng: number) => {
+                      const res = onCheckIn(focusTicket.id, currentTech.id, lat, lng);
+                      if (res.success) {
+                        toast.success(res.message || `Check-in GPS registrado em ${focusTicket.school_name}!`);
+                      } else {
+                        toast.warning(res.message || 'Fora do raio de check-in.');
+                      }
+                    };
+                    if (navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => runCheckIn(pos.coords.latitude, pos.coords.longitude),
+                        () => runCheckIn(fallbackLat, fallbackLng),
+                        { enableHighAccuracy: true, timeout: 6000 }
+                      );
+                    } else {
+                      runCheckIn(fallbackLat, fallbackLng);
+                    }
+                  }}
+                  className="w-full py-2.5 bg-white text-slate-900 hover:bg-blue-50 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow transition-colors"
+                >
+                  <CheckCircle2 size={15} className="text-emerald-600" /> Cheguei na Escola (Check-in GPS)
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
         {/* LISTAGEM DOS CHAMADOS DA ABA SELECIONADA */}
         {(techTab === 'ativos' ? inProgressTickets : techTab === 'aguardando' ? waitingTickets : techTab === 'concluidos' ? completedTickets : cancelledTickets).map((ticket) => (
           <div
@@ -1014,13 +1092,8 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const reason = window.prompt(
-                              'Informe o motivo da recusa do orçamento pelo cliente:',
-                              'Orçamento não autorizado pelo cliente.'
-                            );
-                            if (reason) {
-                              onDecideQuote(ticket.id, false, ticket.requester_name, reason);
-                            }
+                            setRejectQuoteModalTicket(ticket);
+                            setRejectQuoteReason('Orçamento não autorizado pelo cliente.');
                           }}
                           className="py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-300 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1"
                         >
@@ -1763,6 +1836,90 @@ export const TechFieldPWA: React.FC<TechFieldPWAProps> = ({
                 className="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl"
               >
                 Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL MOBILE-FRIENDLY DE RECUSA DE ORÇAMENTO PELO CLIENTE */}
+      {rejectQuoteModalTicket && onDecideQuote && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 animate-fadeIn"
+          onClick={() => setRejectQuoteModalTicket(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-5 max-w-md w-full space-y-4 shadow-2xl border border-rose-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h4 className="font-bold text-sm text-rose-800 flex items-center gap-1.5">
+                <XCircle size={16} /> Registrar Recusa de Orçamento
+              </h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                OS <strong>{rejectQuoteModalTicket.protocol}</strong> • {rejectQuoteModalTicket.school_name}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10.5px] font-bold text-slate-600 uppercase">Motivos rápidos (1 toque):</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Valor acima do orçamento da escola',
+                  'Escola optou por não reparar agora',
+                  'Aguardando liberação de verba / PDDE'
+                ].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setRejectQuoteReason(opt)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors ${
+                      rejectQuoteReason === opt
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Motivo da recusa *</label>
+              <textarea
+                rows={2}
+                value={rejectQuoteReason}
+                onChange={(e) => setRejectQuoteReason(e.target.value)}
+                className="w-full p-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500 outline-none"
+                placeholder="Descreva o motivo informado pelo gestor escolar..."
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectQuoteModalTicket(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={rejectQuoteReason.trim().length < 5}
+                onClick={() => {
+                  onDecideQuote(
+                    rejectQuoteModalTicket.id,
+                    false,
+                    rejectQuoteModalTicket.requester_name,
+                    rejectQuoteReason.trim()
+                  );
+                  toast.info(`Recusa registrada na OS ${rejectQuoteModalTicket.protocol}.`);
+                  setRejectQuoteModalTicket(null);
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold shadow"
+              >
+                Confirmar Recusa
               </button>
             </div>
           </div>

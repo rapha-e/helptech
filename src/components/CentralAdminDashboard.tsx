@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type {
   Ticket,
   Technician,
@@ -176,12 +176,59 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
   const [selectedCre, setSelectedCre] = useState<string>('todas');
   const [selectedUrgency, setSelectedUrgency] = useState<string>('todas');
   const [searchKanbanQuery, setSearchKanbanQuery] = useState<string>('');
-  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
-  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [kpiFilter, setKpiFilter] = useState<null | 'aberto' | 'em_campo' | 'orc_pendente' | 'sla_risco'>(null);
+
+  // Preferências visuais persistidas do operador (localStorage)
+  const ADMIN_PREFS_KEY = 'helptech_admin_prefs_v1';
+  const loadAdminPrefs = () => {
+    try {
+      const raw = localStorage.getItem(ADMIN_PREFS_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+  const [viewMode, setViewMode] = useState<'kanban' | 'list'>(() => {
+    const p = loadAdminPrefs();
+    return p.viewMode === 'list' ? 'list' : 'kanban';
+  });
+  const [density, setDensity] = useState<'comfortable' | 'compact'>(() => {
+    const p = loadAdminPrefs();
+    return p.density === 'compact' ? 'compact' : 'comfortable';
+  });
+  const [listSortBy, setListSortBy] = useState<'created' | 'urgency' | 'school' | 'status'>(() => {
+    const p = loadAdminPrefs();
+    return ['created', 'urgency', 'school', 'status'].includes(p.listSortBy) ? p.listSortBy : 'urgency';
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADMIN_PREFS_KEY, JSON.stringify({ viewMode, density, listSortBy }));
+    } catch {
+      // ignora erro de quota
+    }
+  }, [viewMode, density, listSortBy]);
+
   const [openMenuTicketId, setOpenMenuTicketId] = useState<string | null>(null);
   const [draggedTicketId, setDraggedTicketId] = useState<string | null>(null);
   const [dragOverColId, setDragOverColId] = useState<string | null>(null);
-  const [listSortBy, setListSortBy] = useState<'created' | 'urgency' | 'school' | 'status'>('urgency');
+  const [cancellingTicket, setCancellingTicket] = useState<Ticket | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>('');
+
+  // Fecha o menu rápido (⋮) ao clicar fora ou pressionar Esc
+  useEffect(() => {
+    if (!openMenuTicketId) return;
+    const handleOutsideClick = () => setOpenMenuTicketId(null);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuTicketId(null);
+    };
+    window.addEventListener('click', handleOutsideClick);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('click', handleOutsideClick);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [openMenuTicketId]);
 
   // Estado para simulação de despacho
   const [simSchoolId, setSimSchoolId] = useState<string>(schools[0]?.id || '');
@@ -334,15 +381,8 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
   const handleQuickMoveStage = (ticket: Ticket, targetStatus: Ticket['status']) => {
     if (!onAdminUpdateTicket) return;
     if (targetStatus === 'cancelado') {
-      const reason = window.prompt(
-        `Cancelar a OS ${ticket.protocol}?\n\nInforme o motivo do cancelamento (obrigatório, ficará registrado no histórico):`
-      );
-      if (!reason || reason.trim().length < 5) {
-        if (reason !== null) toast.warning('Informe um motivo com pelo menos 5 caracteres para cancelar a OS.');
-        return;
-      }
-      onAdminUpdateTicket(ticket.id, { status: 'cancelado', notes: `OS cancelada: ${reason.trim()}` });
-      toast.info(`OS ${ticket.protocol} cancelada.`);
+      setCancellingTicket(ticket);
+      setCancelReason('');
       return;
     }
     onAdminUpdateTicket(ticket.id, { status: targetStatus });
@@ -545,7 +585,7 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
     setShowUserModal(false);
   };
 
-  // Filtros aplicados aos chamados
+  // Filtros aplicados aos chamados (incluindo filtro rápido pelos KPIs)
   const filteredTickets = tickets.filter((t) => {
     const matchCre = selectedCre === 'todas' || t.cre_name === selectedCre;
     const matchUrgency = selectedUrgency === 'todas' || t.urgency_level === selectedUrgency;
@@ -557,7 +597,24 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
       t.title.toLowerCase().includes(q) ||
       (t.assigned_technician_name || '').toLowerCase().includes(q) ||
       (t.requester_name || '').toLowerCase().includes(q);
-    return matchCre && matchUrgency && matchSearch;
+
+    let matchKpi = true;
+    if (kpiFilter === 'aberto') {
+      matchKpi = !['concluido', 'cancelado'].includes(t.status);
+    } else if (kpiFilter === 'em_campo') {
+      matchKpi = ['despachado', 'em_deslocamento', 'em_atendimento'].includes(t.status);
+    } else if (kpiFilter === 'orc_pendente') {
+      matchKpi = t.status === 'aguardando_orcamento';
+    } else if (kpiFilter === 'sla_risco') {
+      if (['concluido', 'cancelado'].includes(t.status)) {
+        matchKpi = false;
+      } else {
+        const s = calculateTicketSla(t);
+        matchKpi = s.status === 'em_risco' || s.status === 'estourado';
+      }
+    }
+
+    return matchCre && matchUrgency && matchSearch && matchKpi;
   });
 
   // Métricas de Governança
@@ -695,23 +752,106 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
 
   return (
     <div className="space-y-3 animate-fadeIn">
-      {/* Faixa compacta de KPIs operacionais (clicáveis) */}
+      {/* Faixa compacta de KPIs operacionais (100% clicáveis como filtros rápidos) */}
       <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         {[
-          { label: 'Em Aberto', value: activeTicketsCount, hint: `${totalTickets} no total`, icon: <Building2 size={14} className="text-blue-600" />, color: 'text-slate-900' },
-          { label: 'Em Campo', value: inProgressTickets, hint: 'Rota / atendimento', icon: <Users size={14} className="text-blue-500" />, color: 'text-blue-700' },
-          { label: 'Orç. Pendentes', value: pendingQuoteTickets, hint: 'Aguardando cliente', icon: <AlertTriangle size={14} className="text-amber-500" />, color: 'text-amber-700' },
-          { label: 'SLA em Risco', value: slaAtRiskCount, hint: 'Em risco ou estourado', icon: <Clock size={14} className="text-rose-500" />, color: slaAtRiskCount > 0 ? 'text-rose-700' : 'text-slate-900' },
-          { label: 'Concluídos (mês)', value: completedThisMonth, hint: `${completedTickets} no histórico`, icon: <CheckCircle2 size={14} className="text-emerald-500" />, color: 'text-emerald-700', onClick: () => { setActiveTab('kanban'); setArchiveView('concluidos'); } },
-          { label: 'Cancelados', value: cancelledTicketsList.length, hint: 'Ver motivos', icon: <Ban size={14} className="text-slate-500" />, color: 'text-slate-700', onClick: () => { setActiveTab('kanban'); setArchiveView('cancelados'); } },
-          { label: 'CSAT', value: `${avgCsatRating} ★`, hint: `${ratedTickets.length} avaliações`, icon: <Star size={14} className="text-amber-500 fill-amber-400" />, color: 'text-amber-600' }
+          {
+            label: 'Em Aberto',
+            value: activeTicketsCount,
+            hint: `${totalTickets} no total`,
+            icon: <Building2 size={14} className="text-blue-600" />,
+            color: 'text-slate-900',
+            active: kpiFilter === 'aberto',
+            onClick: () => {
+              setActiveTab('kanban');
+              setArchiveView(null);
+              setKpiFilter((prev) => (prev === 'aberto' ? null : 'aberto'));
+            }
+          },
+          {
+            label: 'Em Campo',
+            value: inProgressTickets,
+            hint: 'Rota / atendimento',
+            icon: <Users size={14} className="text-blue-500" />,
+            color: 'text-blue-700',
+            active: kpiFilter === 'em_campo',
+            onClick: () => {
+              setActiveTab('kanban');
+              setArchiveView(null);
+              setKpiFilter((prev) => (prev === 'em_campo' ? null : 'em_campo'));
+            }
+          },
+          {
+            label: 'Orç. Pendentes',
+            value: pendingQuoteTickets,
+            hint: 'Aguardando cliente',
+            icon: <AlertTriangle size={14} className="text-amber-500" />,
+            color: 'text-amber-700',
+            active: kpiFilter === 'orc_pendente',
+            onClick: () => {
+              setActiveTab('kanban');
+              setArchiveView(null);
+              setKpiFilter((prev) => (prev === 'orc_pendente' ? null : 'orc_pendente'));
+            }
+          },
+          {
+            label: 'SLA em Risco',
+            value: slaAtRiskCount,
+            hint: 'Em risco ou estourado',
+            icon: <Clock size={14} className="text-rose-500" />,
+            color: slaAtRiskCount > 0 ? 'text-rose-700' : 'text-slate-900',
+            active: kpiFilter === 'sla_risco',
+            onClick: () => {
+              setActiveTab('kanban');
+              setArchiveView(null);
+              setKpiFilter((prev) => (prev === 'sla_risco' ? null : 'sla_risco'));
+            }
+          },
+          {
+            label: 'Concluídos (mês)',
+            value: completedThisMonth,
+            hint: `${completedTickets} no histórico`,
+            icon: <CheckCircle2 size={14} className="text-emerald-500" />,
+            color: 'text-emerald-700',
+            active: archiveView === 'concluidos',
+            onClick: () => {
+              setActiveTab('kanban');
+              setKpiFilter(null);
+              setArchiveView((prev) => (prev === 'concluidos' ? null : 'concluidos'));
+            }
+          },
+          {
+            label: 'Cancelados',
+            value: cancelledTicketsList.length,
+            hint: 'Ver motivos',
+            icon: <Ban size={14} className="text-slate-500" />,
+            color: 'text-slate-700',
+            active: archiveView === 'cancelados',
+            onClick: () => {
+              setActiveTab('kanban');
+              setKpiFilter(null);
+              setArchiveView((prev) => (prev === 'cancelados' ? null : 'cancelados'));
+            }
+          },
+          {
+            label: 'CSAT',
+            value: `${avgCsatRating} ★`,
+            hint: `${ratedTickets.length} avaliações`,
+            icon: <Star size={14} className="text-amber-500 fill-amber-400" />,
+            color: 'text-amber-600',
+            active: false,
+            onClick: () => setActiveTab('sla')
+          }
         ].map((kpi) => (
           <button
             key={kpi.label}
             type="button"
             onClick={kpi.onClick}
-            disabled={!kpi.onClick}
-            className={`bg-white px-3 py-2 rounded-xl shadow-xs border border-slate-200 text-left transition-colors ${kpi.onClick ? 'hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer' : 'cursor-default'}`}
+            className={`px-3 py-2 rounded-xl shadow-xs border text-left transition-all cursor-pointer ${
+              kpi.active
+                ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-300/60'
+                : 'bg-white border-slate-200 hover:border-blue-400 hover:bg-blue-50/40'
+            }`}
           >
             <div className="flex items-center justify-between text-slate-500">
               <span className="text-[10px] font-bold uppercase tracking-wider truncate">{kpi.label}</span>
@@ -882,6 +1022,26 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
 
             {/* Alternador de Visão (Kanban vs. Lista Express) e Densidade */}
             <div className="flex items-center gap-1.5">
+              {kpiFilter && (
+                <button
+                  type="button"
+                  onClick={() => setKpiFilter(null)}
+                  className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 shadow-xs transition-colors"
+                  title="Clique para limpar o filtro rápido do indicador"
+                >
+                  <span>
+                    Filtro:{' '}
+                    {kpiFilter === 'aberto'
+                      ? 'Em Aberto'
+                      : kpiFilter === 'em_campo'
+                      ? 'Em Campo'
+                      : kpiFilter === 'orc_pendente'
+                      ? 'Orç. Pendentes'
+                      : 'SLA em Risco'}
+                  </span>
+                  <X size={11} />
+                </button>
+              )}
               <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
                 <button
                   type="button"
@@ -1366,10 +1526,13 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
                           </span>
                         </div>
 
-                        <div className="relative shrink-0">
+                        <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
-                            onClick={() => setOpenMenuTicketId(isMenuOpen ? null : ticket.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuTicketId(isMenuOpen ? null : ticket.id);
+                            }}
                             className={`p-1 rounded-lg transition-colors ${
                               isMenuOpen
                                 ? 'bg-slate-900 text-white'
@@ -3423,6 +3586,101 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
         regions={regions}
         onClose={() => setShowAuditReportModal(false)}
       />
+
+      {/* MODAL ELEGANTE DE CANCELAMENTO DE OS (SUBSTITUI window.prompt) */}
+      {cancellingTicket && onAdminUpdateTicket && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setCancellingTicket(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl border border-rose-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-bold text-sm text-rose-800 flex items-center gap-1.5">
+                  <Ban size={16} /> Cancelar Ordem de Serviço
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  OS <strong>{cancellingTicket.protocol}</strong> • {cancellingTicket.school_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancellingTicket(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10.5px] font-bold text-slate-600 uppercase">Motivos rápidos:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Chamado aberto em duplicidade',
+                  'Resolvido remotamente com a escola',
+                  'Solicitado cancelamento pela direção'
+                ].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setCancelReason(opt)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors ${
+                      cancelReason === opt
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Justificativa do cancelamento (obrigatória, mín. 5 caracteres) *
+              </label>
+              <textarea
+                rows={3}
+                autoFocus
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Descreva o motivo que ficará gravado no histórico de auditoria..."
+                className="w-full p-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-rose-500 outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setCancellingTicket(null)}
+                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-xl font-bold text-xs transition-colors"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={cancelReason.trim().length < 5}
+                onClick={() => {
+                  onAdminUpdateTicket(cancellingTicket.id, {
+                    status: 'cancelado',
+                    notes: `OS cancelada: ${cancelReason.trim()}`
+                  });
+                  toast.info(`OS ${cancellingTicket.protocol} cancelada.`);
+                  setCancellingTicket(null);
+                  setCancelReason('');
+                }}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-xl font-bold text-xs transition-colors shadow-sm"
+              >
+                Confirmar Cancelamento
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE CONFIGURAÇÃO E MONITORAMENTO DO WHATSAPP BUSINESS API */}
       {showWhatsAppModal && (
