@@ -952,9 +952,9 @@ export const CentralAdminDashboard: React.FC<CentralAdminDashboardProps> = ({
             type="button"
             onClick={() => setShowWhatsAppModal(true)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-300 shadow-xs"
-            title="Configuração, Testes e Logs da WhatsApp Business API"
+            title="Configuração, Testes e Logs de WhatsApp e E-mails Automáticos"
           >
-            <MessageSquare size={14} className="text-emerald-600" /> WhatsApp Business API
+            <MessageSquare size={14} className="text-emerald-600" /> WhatsApp & E-mails
           </button>
 
         </div>
