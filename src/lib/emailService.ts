@@ -145,14 +145,20 @@ export function generateNewTicketEmailHtml(params: {
           <!-- Destaque do Protocolo -->
           <tr>
             <td style="padding: 24px; background-color: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+              <p style="margin: 0 0 10px 0; font-size: 13px; color: #334155;">
+                Olá, <strong>${ticket.requester_name}</strong>! Sua solicitação foi registrada com sucesso em nosso sistema. Confira abaixo o resumo completo e os dados para acompanhar o atendimento em tempo real.
+              </p>
               <span style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">
-                Nova Solicitação Registrada
+                Protocolo Oficial da Solicitação
               </span>
               <div style="font-size: 24px; font-weight: 900; color: #0284c7; margin-top: 4px; font-family: monospace;">
                 ${ticket.protocol}
               </div>
               <div style="font-size: 13px; color: #475569; margin-top: 4px;">
-                <strong>${ticket.school_name}</strong> &bull; ${ticket.cre_name}
+                <strong>${ticket.school_name}</strong> &bull; CRE ${ticket.cre_name}
+              </div>
+              <div style="font-size: 11.5px; color: #64748b; margin-top: 3px;">
+                Abertura: ${new Date(ticket.created_at).toLocaleString('pt-BR')} &bull; Endereço: ${ticket.school_address}
               </div>
             </td>
           </tr>
@@ -222,10 +228,36 @@ export function generateNewTicketEmailHtml(params: {
                 `}
               </div>
 
+              <!-- Bloco de Dados para Acompanhamento Online -->
+              <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 16px; margin-bottom: 20px;">
+                <span style="font-size: 11px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px; display: block; margin-bottom: 8px;">
+                  🔎 Dados para Acompanhar sua Solicitação Online
+                </span>
+                <table width="100%" cellspacing="0" cellpadding="4" style="font-size: 12px; color: #1e3a8a;">
+                  <tr>
+                    <td width="40%" style="font-weight: bold;">Protocolo de Consulta:</td>
+                    <td style="font-family: monospace; font-weight: 800; font-size: 13px;">${ticket.protocol}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-weight: bold;">Telefone para Consulta:</td>
+                    <td>${ticket.requester_phone}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-weight: bold;">Link Direto:</td>
+                    <td style="word-break: break-all;">
+                      <a href="${trackingUrl}" style="color: #0284c7; text-decoration: underline;">${trackingUrl}</a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin: 10px 0 0 0; font-size: 11px; color: #475569; line-height: 1.45;">
+                  Clique no botão abaixo ou acesse o <strong>Portal da Escola → Acompanhar Meus Chamados</strong> e informe o seu protocolo ou telefone cadastrado para acompanhar cada etapa, aprovar orçamentos e baixar a Ordem de Serviço.
+                </p>
+              </div>
+
               <!-- Botão de Ação -->
-              <div style="text-align: center; margin: 28px 0 12px 0;">
-                <a href="${trackingUrl}" style="background-color: #0284c7; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: bold; padding: 12px 28px; border-radius: 10px; display: inline-block; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);">
-                  Acompanhar Ordem de Serviço Online
+              <div style="text-align: center; margin: 20px 0 12px 0;">
+                <a href="${trackingUrl}" style="background-color: #0284c7; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: bold; padding: 13px 28px; border-radius: 10px; display: inline-block; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);">
+                  Acompanhar Minha Solicitação Online
                 </a>
               </div>
             </td>
