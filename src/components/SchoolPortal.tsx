@@ -435,11 +435,17 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       return;
     }
 
-    // Se não está na memória local (ex: visitante anônimo), tenta consulta pública remota
+    // Se não está na memória local (ex: visitante anônimo), tenta consulta pública remota (reaproveitando token da URL se disponível)
     setIsSearchingRemote(true);
+    let urlToken = '';
+    try {
+      urlToken = new URLSearchParams(window.location.search).get('token')?.trim() || '';
+    } catch {
+      urlToken = '';
+    }
     const isToken = q.toLowerCase().startsWith('tk_');
     const remote = await fetchPublicTicketTracking(
-      isToken ? { token: q } : { protocol: q }
+      isToken ? { token: q } : { protocol: q, token: urlToken || undefined }
     );
     setIsSearchingRemote(false);
     if (remote.data) {

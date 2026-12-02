@@ -781,28 +781,47 @@ export function useAppStore() {
       return next;
     });
 
-    // Disparo automático obrigatório de e-mails para Central HelpTech, Solicitante e Técnico Designado
-    try {
-      sendNewTicketNotificationEmails({
-        ticket: newTicket,
-        tech: candidate?.technician,
-        requesterEmail: data.requester_email,
-        schoolContactEmail: school?.contact_email
-      }).catch((err) => console.warn('Falha no envio de e-mails da nova solicitação:', err));
-    } catch (err) {
-      console.warn('Erro ao disparar notificações de e-mail:', err);
-    }
-
-    // Gravação assíncrona remota no Supabase
+    // Gravação remota no Supabase primeiro para garantir protocolo e tracking_token definitivos do banco antes de enviar o e-mail
     createRemoteTicket(newTicket, {
       name: data.requester_name,
       role: `ROLE_SCHOOL (${data.requester_role})`
-    }).then((res) => {
-      if (res.data && res.data.id !== newTicket.id) {
-        // Atualiza com o UUID remoto gerado pelo banco
-        setTickets((curr) => curr.map((t) => (t.id === newTicket.id ? { ...t, id: res.data!.id } : t)));
-      }
-    });
+    })
+      .then((res) => {
+        const syncedTicket: Ticket = res.data
+          ? {
+              ...newTicket,
+              id: res.data.id || newTicket.id,
+              protocol: res.data.protocol || newTicket.protocol,
+              tracking_token: res.data.tracking_token || newTicket.tracking_token,
+              status: res.data.status || newTicket.status
+            }
+          : newTicket;
+
+        if (res.data) {
+          setTickets((curr) => {
+            const next = curr.map((t) => (t.id === newTicket.id ? syncedTicket : t));
+            saveStoredTickets(next);
+            return next;
+          });
+        }
+
+        // Disparo automático de e-mails usando o protocolo e tracking_token REAIS persistidos no Supabase
+        sendNewTicketNotificationEmails({
+          ticket: syncedTicket,
+          tech: candidate?.technician,
+          requesterEmail: data.requester_email,
+          schoolContactEmail: school?.contact_email
+        }).catch((err) => console.warn('Falha no envio de e-mails da nova solicitação:', err));
+      })
+      .catch((err) => {
+        console.warn('Falha ao gravar chamado remoto, disparando e-mail em fallback:', err);
+        sendNewTicketNotificationEmails({
+          ticket: newTicket,
+          tech: candidate?.technician,
+          requesterEmail: data.requester_email,
+          schoolContactEmail: school?.contact_email
+        }).catch((e) => console.warn('Falha no envio de e-mails da nova solicitação:', e));
+      });
 
     return newTicket;
   };
