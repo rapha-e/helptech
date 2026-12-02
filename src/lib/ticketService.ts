@@ -245,6 +245,81 @@ export async function fetchRemoteTickets(
 }
 
 /**
+ * Consulta pública segura de 1 chamado específico via link de acompanhamento (?token=... / ?protocol=...).
+ * Funciona para visitantes anônimos (sem login) respeitando a RLS via RPC `get_ticket_public_tracking`.
+ */
+export async function fetchPublicTicketTracking(params: {
+  token?: string;
+  protocol?: string;
+}): Promise<RemoteServiceResult<Ticket | null>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { data: null, error: 'Supabase não configurado', fromFallback: true };
+  }
+
+  const cleanToken = params.token?.trim() || '';
+  const cleanProtocol = params.protocol?.trim() || '';
+
+  try {
+    // 1. Tenta primeiro consulta direta filtrada (funciona se autenticado ou política de leitura por token ativa)
+    if (cleanToken || cleanProtocol) {
+      const direct = await fetchRemoteTickets(
+        cleanToken ? { trackingToken: cleanToken } : { protocol: cleanProtocol }
+      );
+      if (!direct.error && direct.data && direct.data.length > 0) {
+        const exact = cleanProtocol
+          ? direct.data.find((t) => t.protocol.toLowerCase() === cleanProtocol.toLowerCase()) || direct.data[0]
+          : direct.data[0];
+        return { data: exact, error: null, fromFallback: false };
+      }
+    }
+
+    // 2. Consulta via RPC pública SECURITY DEFINER (funciona para visitantes anônimos com RLS restrita)
+    if (cleanToken) {
+      const { data: rpcRows, error: rpcErr } = await supabase.rpc('get_ticket_public_tracking', {
+        p_tracking_token: cleanToken
+      });
+
+      if (!rpcErr && Array.isArray(rpcRows) && rpcRows.length > 0) {
+        const r = rpcRows[0];
+        const publicTicket: Ticket = {
+          id: `pub-${r.protocol || cleanToken.slice(0, 10)}`,
+          protocol: r.protocol || cleanProtocol || 'OS-PUBLICA',
+          tracking_token: cleanToken,
+          school_id: 'public',
+          school_name: 'Unidade Escolar Solicitante',
+          school_address: 'Brasília - DF',
+          cre_name: 'DF',
+          category_id: 'public',
+          category_name: 'Suporte Técnico de TI',
+          requester_name: 'Solicitante da Unidade Escolar',
+          requester_role: 'Gestão Escolar',
+          requester_phone: '',
+          title: r.protocol ? `Solicitação ${r.protocol}` : 'Solicitação de Suporte Técnico',
+          description: r.description || '',
+          urgency_level: (r.urgency_level as Ticket['urgency_level']) || 'media',
+          status: (r.status as Ticket['status']) || 'aberto',
+          dispatch_attempts: 0,
+          scheduled_visit_at: r.scheduled_visit_at || undefined,
+          arrived_at: r.arrival_at || undefined,
+          resolved_at: r.completed_at || undefined,
+          created_at: r.created_at || new Date().toISOString(),
+          updated_at: r.completed_at || r.arrival_at || r.created_at || new Date().toISOString(),
+          attachments: [],
+          dispatch_logs: [],
+          history: []
+        };
+        return { data: publicTicket, error: null, fromFallback: false };
+      }
+    }
+
+    return { data: null, error: null, fromFallback: false };
+  } catch (err: any) {
+    console.warn('Falha na consulta pública do chamado:', err);
+    return { data: null, error: err?.message || 'Erro na consulta pública', fromFallback: true };
+  }
+}
+
+/**
  * Grava novo chamado no Supabase com integridade referencial e auditoria
  */
 export async function createRemoteTicket(

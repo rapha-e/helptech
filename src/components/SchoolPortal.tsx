@@ -8,6 +8,7 @@ import type {
 import { compressImageToWebP } from '../lib/geoEngine';
 import { ticketSubmissionSchema } from '../lib/schemas';
 import type { TicketSubmissionData } from '../lib/schemas';
+import { fetchPublicTicketTracking } from '../lib/ticketService';
 import confetti from 'canvas-confetti';
 import { toast } from '../lib/toast';
 import {
@@ -130,26 +131,68 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     }
   });
   const [selectedTrackedTicket, setSelectedTrackedTicket] = useState<Ticket | null>(null);
+  const [publicRemoteTicket, setPublicRemoteTicket] = useState<Ticket | null>(null);
+  const [isSearchingRemote, setIsSearchingRemote] = useState<boolean>(false);
+  const [hasDirectLinkFilter, setHasDirectLinkFilter] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(params.get('protocol') || params.get('token'));
+    } catch {
+      return false;
+    }
+  });
   const triageResult = !dismissTriage ? analyzeTicketDescription(formData.title, formData.description) : null;
-  // Leitura automática de link do WhatsApp com ?protocol=
+
+  // Leitura automática de link direto (?protocol=...&token=...) com busca local + consulta pública segura no Supabase
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
       try {
         const params = new URLSearchParams(window.location.search);
-        const urlProtocol = params.get('protocol');
-        if (urlProtocol) {
-          setSearchPhoneOrProtocol(urlProtocol);
-          setActiveTab('rastrear');
-          const found = tickets.find((t) => t.protocol.toLowerCase() === urlProtocol.toLowerCase());
-          if (found) {
-            setSelectedTrackedTicket(found);
+        const urlProtocol = params.get('protocol')?.trim() || '';
+        const urlToken = params.get('token')?.trim() || '';
+        if (!urlProtocol && !urlToken) return;
+
+        setHasDirectLinkFilter(true);
+        setSearchPhoneOrProtocol(urlProtocol || urlToken);
+        setActiveTab('rastrear');
+
+        // 1. Tenta localizar nos chamados já carregados (priorizando token exato ou protocolo exato)
+        const foundLocal = tickets.find(
+          (t) =>
+            (urlToken && t.tracking_token.toLowerCase() === urlToken.toLowerCase()) ||
+            (urlProtocol && t.protocol.toLowerCase() === urlProtocol.toLowerCase())
+        );
+
+        if (foundLocal) {
+          if (!cancelled) {
+            setSelectedTrackedTicket(foundLocal);
+            setPublicRemoteTicket(null);
+          }
+          return;
+        }
+
+        // 2. Se visitante anônimo (RLS), consulta diretamente pela RPC pública segura no Supabase
+        if (!cancelled) setIsSearchingRemote(true);
+        const remote = await fetchPublicTicketTracking({
+          token: urlToken || undefined,
+          protocol: urlProtocol || undefined
+        });
+        if (!cancelled) {
+          setIsSearchingRemote(false);
+          if (remote.data) {
+            setPublicRemoteTicket(remote.data);
+            setSelectedTrackedTicket(remote.data);
           }
         }
       } catch {
-        // url param fallback
+        if (!cancelled) setIsSearchingRemote(false);
       }
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [tickets]);
 
 
@@ -348,48 +391,71 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     });
   };
 
-  // Lista de chamados restritos exclusivamente a este usuário
-  const cleanSearchDigits = searchPhoneOrProtocol.replace(/\D/g, '');
-  const userMyTickets = tickets.filter((t) => {
-    if (myTicketIds.includes(t.id)) return true;
-    if (searchPhoneOrProtocol.trim().length >= 3) {
-      const matchProtocol = t.protocol.toLowerCase().includes(searchPhoneOrProtocol.trim().toLowerCase());
-      const matchToken = t.tracking_token.toLowerCase() === searchPhoneOrProtocol.trim().toLowerCase();
-      const matchPhone = cleanSearchDigits.length >= 8 && t.requester_phone.replace(/\D/g, '').includes(cleanSearchDigits);
-      return matchProtocol || matchToken || matchPhone;
+  // Lista de chamados restritos exclusivamente ao protocolo/token/telefone consultado (sem vazar outras unidades)
+  const trimmedSearch = searchPhoneOrProtocol.trim();
+  const cleanSearchDigits = trimmedSearch.replace(/\D/g, '');
+
+  const combinedTicketsPool =
+    publicRemoteTicket && !tickets.some((t) => t.id === publicRemoteTicket.id || t.protocol === publicRemoteTicket.protocol)
+      ? [publicRemoteTicket, ...tickets]
+      : tickets;
+
+  const userMyTickets = combinedTicketsPool.filter((t) => {
+    // Se há busca ativa ou link direto (?protocol= / ?token=), filtra ESTRITAMENTE pelo termo pesquisado
+    if (trimmedSearch.length >= 3 || hasDirectLinkFilter) {
+      const qLower = trimmedSearch.toLowerCase();
+      const matchProtocol = qLower.length >= 3 && t.protocol.toLowerCase().includes(qLower);
+      const matchToken = qLower.length >= 8 && t.tracking_token.toLowerCase() === qLower;
+      const matchPhone =
+        cleanSearchDigits.length >= 8 &&
+        t.requester_phone.replace(/\D/g, '').includes(cleanSearchDigits);
+      const matchPublicRemote = Boolean(publicRemoteTicket && t.id === publicRemoteTicket.id);
+      return matchProtocol || matchToken || matchPhone || matchPublicRemote;
     }
-    return false;
+    // Sem filtro digitado, exibe apenas os chamados abertos neste dispositivo
+    return myTicketIds.includes(t.id);
   });
 
-  // Localizar chamado digitado no campo de busca
-  const handleSearchTicket = () => {
-    if (!searchPhoneOrProtocol.trim()) return;
-    const cleanDigits = searchPhoneOrProtocol.replace(/\D/g, '');
-    const found = tickets.find(
+  // Localizar chamado digitado no campo de busca (local + consulta pública remota no Supabase)
+  const handleSearchTicket = async () => {
+    const q = searchPhoneOrProtocol.trim();
+    if (!q) return;
+    setHasDirectLinkFilter(false);
+    const cleanDigits = q.replace(/\D/g, '');
+    const foundLocal = tickets.find(
       (t) =>
-        t.protocol.toLowerCase().includes(searchPhoneOrProtocol.trim().toLowerCase()) ||
-        t.tracking_token.toLowerCase().includes(searchPhoneOrProtocol.trim().toLowerCase()) ||
+        t.protocol.toLowerCase() === q.toLowerCase() ||
+        t.protocol.toLowerCase().includes(q.toLowerCase()) ||
+        t.tracking_token.toLowerCase() === q.toLowerCase() ||
         (cleanDigits.length >= 8 && t.requester_phone.replace(/\D/g, '').includes(cleanDigits))
     );
-    if (found) {
-      setSelectedTrackedTicket(found);
-      // Se encontrou pelo WhatsApp/protocolo dele, adiciona na lista para visualização contínua
-      if (!myTicketIds.includes(found.id)) {
-        const updated = [found.id, ...myTicketIds];
-        setMyTicketIds(updated);
-        try {
-          localStorage.setItem(MY_TICKETS_KEY, JSON.stringify(updated));
-        } catch {
-          // Fallback silencioso de storage
-        }
-      }
+    if (foundLocal) {
+      setPublicRemoteTicket(null);
+      setSelectedTrackedTicket(foundLocal);
+      return;
+    }
+
+    // Se não está na memória local (ex: visitante anônimo), tenta consulta pública remota
+    setIsSearchingRemote(true);
+    const isToken = q.toLowerCase().startsWith('tk_');
+    const remote = await fetchPublicTicketTracking(
+      isToken ? { token: q } : { protocol: q }
+    );
+    setIsSearchingRemote(false);
+    if (remote.data) {
+      setPublicRemoteTicket(remote.data);
+      setSelectedTrackedTicket(remote.data);
+    } else {
+      setPublicRemoteTicket(null);
+      setSelectedTrackedTicket(null);
+      toast.warning(`Nenhum chamado encontrado para "${q}". Verifique o protocolo ou o link recebido no e-mail.`);
     }
   };
 
   return (
     <div className="w-full space-y-4">
-      {/* ALERTA AUTOMÁTICO DE ORÇAMENTOS PENDENTES DE APROVAÇÃO PELO CLIENTE */}
-      {tickets.filter((t) => t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente').length > 0 && (
+      {/* ALERTA AUTOMÁTICO DE ORÇAMENTOS PENDENTES APENAS DOS CHAMADOS DO PRÓPRIO SOLICITANTE */}
+      {userMyTickets.filter((t) => t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente').length > 0 && (
         <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fadeIn">
           <div className="flex items-start gap-3">
             <div className="p-2.5 bg-amber-500 text-white rounded-xl shrink-0 shadow-xs">
@@ -400,12 +466,12 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                 🔔 Orçamento Técnico Aguardando Aprovação do Cliente / Gestor
               </h3>
               <p className="text-xs text-amber-800 mt-0.5">
-                Há {tickets.filter((t) => t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente').length} chamado(s) aguardando autorização de orçamento para prosseguir com o serviço.
+                Há {userMyTickets.filter((t) => t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente').length} chamado(s) aguardando autorização de orçamento para prosseguir com o serviço.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            {tickets
+            {userMyTickets
               .filter((t) => t.status === 'aguardando_orcamento' && t.quote?.status === 'pendente')
               .map((pendingT) => (
                 <button
@@ -1286,10 +1352,11 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={handleSearchTicket}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-sm"
+                  disabled={isSearchingRemote}
+                  onClick={() => void handleSearchTicket()}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-sm"
                 >
-                  <Search size={14} /> Buscar Meus Chamados
+                  <Search size={14} /> {isSearchingRemote ? 'Localizando...' : 'Buscar Meus Chamados'}
                 </button>
               </div>
             </div>
