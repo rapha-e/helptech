@@ -131,7 +131,7 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     }
   });
   const [selectedTrackedTicket, setSelectedTrackedTicket] = useState<Ticket | null>(null);
-  const [publicRemoteTicket, setPublicRemoteTicket] = useState<Ticket | null>(null);
+  const [publicRemoteTickets, setPublicRemoteTickets] = useState<Ticket[]>([]);
   const [isSearchingRemote, setIsSearchingRemote] = useState<boolean>(false);
   const [hasDirectLinkFilter, setHasDirectLinkFilter] = useState<boolean>(() => {
     try {
@@ -141,10 +141,15 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       return false;
     }
   });
+  const urlLinkProcessedRef = useRef(false);
   const triageResult = !dismissTriage ? analyzeTicketDescription(formData.title, formData.description) : null;
 
-  // Leitura automática de link direto (?protocol=...&token=...) com busca local + consulta pública segura no Supabase
+  // Leitura automática de link direto (?protocol=...&token=...) EXECUTADA APENAS UMA VEZ ao abrir a página
+  // (nunca mais sobrescreve o campo de busca quando o polling de tickets atualizar a cada 6s)
   useEffect(() => {
+    if (urlLinkProcessedRef.current) return;
+    urlLinkProcessedRef.current = true;
+
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
@@ -167,12 +172,12 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
         if (foundLocal) {
           if (!cancelled) {
             setSelectedTrackedTicket(foundLocal);
-            setPublicRemoteTicket(null);
+            setPublicRemoteTickets([]);
           }
           return;
         }
 
-        // 2. Se visitante anônimo (RLS), consulta diretamente pela RPC pública segura no Supabase
+        // 2. Se visitante anônimo (RLS), consulta diretamente pela API / RPC pública segura
         if (!cancelled) setIsSearchingRemote(true);
         const remote = await fetchPublicTicketTracking({
           token: urlToken || undefined,
@@ -180,9 +185,9 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
         });
         if (!cancelled) {
           setIsSearchingRemote(false);
-          if (remote.data) {
-            setPublicRemoteTicket(remote.data);
-            setSelectedTrackedTicket(remote.data);
+          if (remote.data && remote.data.length > 0) {
+            setPublicRemoteTickets(remote.data);
+            setSelectedTrackedTicket(remote.data[0]);
           }
         }
       } catch {
@@ -193,7 +198,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [tickets]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
 
   // Atualiza escola quando a CRE muda (mantém escola limpa para seleção)
@@ -395,10 +401,12 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
   const trimmedSearch = searchPhoneOrProtocol.trim();
   const cleanSearchDigits = trimmedSearch.replace(/\D/g, '');
 
-  const combinedTicketsPool =
-    publicRemoteTicket && !tickets.some((t) => t.id === publicRemoteTicket.id || t.protocol === publicRemoteTicket.protocol)
-      ? [publicRemoteTicket, ...tickets]
-      : tickets;
+  const combinedTicketsPool = [
+    ...publicRemoteTickets.filter(
+      (rt) => !tickets.some((t) => t.id === rt.id || t.protocol === rt.protocol)
+    ),
+    ...tickets
+  ];
 
   const userMyTickets = combinedTicketsPool.filter((t) => {
     // Se há busca ativa ou link direto (?protocol= / ?token=), filtra ESTRITAMENTE pelo termo pesquisado
@@ -408,53 +416,64 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       const matchToken = qLower.length >= 8 && t.tracking_token.toLowerCase() === qLower;
       const matchPhone =
         cleanSearchDigits.length >= 8 &&
-        t.requester_phone.replace(/\D/g, '').includes(cleanSearchDigits);
-      const matchPublicRemote = Boolean(publicRemoteTicket && t.id === publicRemoteTicket.id);
+        t.requester_phone.replace(/\D/g, '').includes(cleanSearchDigits.slice(-8));
+      const matchPublicRemote = publicRemoteTickets.some((rt) => rt.id === t.id);
       return matchProtocol || matchToken || matchPhone || matchPublicRemote;
     }
     // Sem filtro digitado, exibe apenas os chamados abertos neste dispositivo
     return myTicketIds.includes(t.id);
   });
 
-  // Localizar chamado digitado no campo de busca (local + consulta pública remota no Supabase)
+  // Localizar chamado digitado no campo de busca (local + consulta pública remota por protocolo, token ou telefone)
   const handleSearchTicket = async () => {
     const q = searchPhoneOrProtocol.trim();
     if (!q) return;
     setHasDirectLinkFilter(false);
     const cleanDigits = q.replace(/\D/g, '');
-    const foundLocal = tickets.find(
+    const isPhoneQuery = cleanDigits.length >= 8 && !q.toLowerCase().startsWith('os-') && !q.toLowerCase().startsWith('tk_');
+
+    const foundLocalList = tickets.filter(
       (t) =>
         t.protocol.toLowerCase() === q.toLowerCase() ||
         t.protocol.toLowerCase().includes(q.toLowerCase()) ||
         t.tracking_token.toLowerCase() === q.toLowerCase() ||
-        (cleanDigits.length >= 8 && t.requester_phone.replace(/\D/g, '').includes(cleanDigits))
+        (cleanDigits.length >= 8 && t.requester_phone.replace(/\D/g, '').includes(cleanDigits.slice(-8)))
     );
-    if (foundLocal) {
-      setPublicRemoteTicket(null);
-      setSelectedTrackedTicket(foundLocal);
+
+    if (foundLocalList.length > 0) {
+      setPublicRemoteTickets([]);
+      setSelectedTrackedTicket(foundLocalList[0]);
       return;
     }
 
-    // Se não está na memória local (ex: visitante anônimo), tenta consulta pública remota (reaproveitando token da URL se disponível)
+    // Se não está na memória local (ex: visitante anônimo), consulta remotamente via /api/track-ticket + Supabase
     setIsSearchingRemote(true);
     let urlToken = '';
     try {
-      urlToken = new URLSearchParams(window.location.search).get('token')?.trim() || '';
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlProtocol = urlParams.get('protocol')?.trim() || '';
+      if (urlProtocol && urlProtocol.toLowerCase() === q.toLowerCase()) {
+        urlToken = urlParams.get('token')?.trim() || '';
+      }
     } catch {
       urlToken = '';
     }
     const isToken = q.toLowerCase().startsWith('tk_');
     const remote = await fetchPublicTicketTracking(
-      isToken ? { token: q } : { protocol: q, token: urlToken || undefined }
+      isToken
+        ? { token: q }
+        : isPhoneQuery
+        ? { phone: cleanDigits }
+        : { protocol: q, token: urlToken || undefined }
     );
     setIsSearchingRemote(false);
-    if (remote.data) {
-      setPublicRemoteTicket(remote.data);
-      setSelectedTrackedTicket(remote.data);
+    if (remote.data && remote.data.length > 0) {
+      setPublicRemoteTickets(remote.data);
+      setSelectedTrackedTicket(remote.data[0]);
     } else {
-      setPublicRemoteTicket(null);
+      setPublicRemoteTickets([]);
       setSelectedTrackedTicket(null);
-      toast.warning(`Nenhum chamado encontrado para "${q}". Verifique o protocolo ou o link recebido no e-mail.`);
+      toast.warning(`Nenhum chamado encontrado para "${q}". Verifique o protocolo, telefone com DDD ou o link recebido no e-mail.`);
     }
   };
 
