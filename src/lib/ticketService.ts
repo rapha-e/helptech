@@ -245,32 +245,33 @@ export async function fetchRemoteTickets(
 }
 
 /**
- * Consulta pública segura de chamados via link (?token=... / ?protocol=...) ou telefone (?phone=...).
- * Funciona para visitantes anônimos (sem login), tentando:
+ * Consulta pública segura de chamados EXCLUSIVAMENTE por Token (preferencial) ou Número da OS.
+ * Não expõe nem permite consulta por dados pessoais (LGPD).
  *  1) Serverless API /api/track-ticket na Vercel
- *  2) Consulta direta filtrada no Supabase (protocol, token ou telefone)
+ *  2) Consulta direta filtrada no Supabase (token ou protocol)
  *  3) RPC pública SECURITY DEFINER `get_ticket_public_tracking` (por token)
  */
 export async function fetchPublicTicketTracking(params: {
   token?: string;
   protocol?: string;
-  phone?: string;
 }): Promise<RemoteServiceResult<Ticket[]>> {
   const cleanToken = params.token?.trim() || '';
   const cleanProtocol = params.protocol?.trim() || '';
-  const cleanPhone = (params.phone || '').replace(/\D/g, '');
+
+  if (!cleanToken && cleanProtocol.length < 5) {
+    return { data: [], error: 'Informe o Número da OS ou o Token de Rastreio.', fromFallback: false };
+  }
 
   const schoolsMap = new Map<string, School>(SCHOOLS.map((s) => [s.id, s]));
   const categoriesMap = new Map<string, TicketCategory>(TICKET_CATEGORIES.map((c) => [c.id, c]));
 
   try {
     // 1. Tenta via rota serverless /api/track-ticket (Vercel)
-    if (typeof window !== 'undefined' && (cleanToken || cleanProtocol || cleanPhone.length >= 8)) {
+    if (typeof window !== 'undefined') {
       try {
         const qs = new URLSearchParams();
         if (cleanToken) qs.set('token', cleanToken);
-        if (cleanProtocol) qs.set('protocol', cleanProtocol);
-        if (cleanPhone.length >= 8) qs.set('phone', cleanPhone);
+        else if (cleanProtocol) qs.set('protocol', cleanProtocol);
         const resp = await fetch(`/api/track-ticket?${qs.toString()}`);
         if (resp.ok) {
           const json = await resp.json().catch(() => null);
@@ -290,35 +291,12 @@ export async function fetchPublicTicketTracking(params: {
       return { data: [], error: 'Supabase não configurado', fromFallback: true };
     }
 
-    // 2. Consulta direta filtrada no Supabase
-    if (cleanToken || cleanProtocol) {
-      const direct = await fetchRemoteTickets(
-        cleanToken ? { trackingToken: cleanToken } : { protocol: cleanProtocol }
-      );
-      if (!direct.error && direct.data && direct.data.length > 0) {
-        return { data: direct.data, error: null, fromFallback: false };
-      }
-    } else if (cleanPhone.length >= 8) {
-      const last8 = cleanPhone.slice(-8);
-      const { data: phoneRows, error: phoneErr } = await supabase
-        .from('tickets')
-        .select(`
-          *,
-          schools(name, address, regional_coordinations(name)),
-          ticket_categories(name),
-          technicians(name),
-          ticket_quotes(*)
-        `)
-        .ilike('requester_phone', `%${last8.slice(0, 4)}%${last8.slice(4)}%`)
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (!phoneErr && phoneRows && phoneRows.length > 0) {
-        const mapped = phoneRows.map((row: any) =>
-          mapSupabaseRowToTicket(row, schoolsMap, categoriesMap)
-        );
-        return { data: mapped, error: null, fromFallback: false };
-      }
+    // 2. Consulta direta filtrada no Supabase (priorizando token)
+    const direct = await fetchRemoteTickets(
+      cleanToken ? { trackingToken: cleanToken } : { protocol: cleanProtocol }
+    );
+    if (!direct.error && direct.data && direct.data.length > 0) {
+      return { data: direct.data, error: null, fromFallback: false };
     }
 
     // 3. Consulta via RPC pública SECURITY DEFINER (funciona para visitantes anônimos com RLS restrita)

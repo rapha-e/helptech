@@ -123,13 +123,7 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       return [];
     }
   });
-  const [searchPhoneOrProtocol, setSearchPhoneOrProtocol] = useState<string>(() => {
-    try {
-      return localStorage.getItem(MY_PHONE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [searchPhoneOrProtocol, setSearchPhoneOrProtocol] = useState<string>('');
   const [selectedTrackedTicket, setSelectedTrackedTicket] = useState<Ticket | null>(null);
   const [publicRemoteTickets, setPublicRemoteTickets] = useState<Ticket[]>([]);
   const [isSearchingRemote, setIsSearchingRemote] = useState<boolean>(false);
@@ -159,7 +153,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
         if (!urlProtocol && !urlToken) return;
 
         setHasDirectLinkFilter(true);
-        setSearchPhoneOrProtocol(urlProtocol || urlToken);
+        // Prioriza preencher o campo com o Token de rastreio (mais seguro / LGPD) ou Número da OS
+        setSearchPhoneOrProtocol(urlToken || urlProtocol);
         setActiveTab('rastrear');
 
         // 1. Tenta localizar nos chamados já carregados (priorizando token exato ou protocolo exato)
@@ -384,8 +379,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       const updated = Array.from(new Set([created.id, ...myTicketIds]));
       setMyTicketIds(updated);
       localStorage.setItem(MY_TICKETS_KEY, JSON.stringify(updated));
-      localStorage.setItem(MY_PHONE_KEY, formData.requester_phone);
-      setSearchPhoneOrProtocol(formData.requester_phone);
+      localStorage.removeItem(MY_PHONE_KEY);
+      setSearchPhoneOrProtocol(created.tracking_token || created.protocol);
     } catch {
       console.warn('Erro ao salvar chamado do usuário');
     }
@@ -397,9 +392,8 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     });
   };
 
-  // Lista de chamados restritos exclusivamente ao protocolo/token/telefone consultado (sem vazar outras unidades)
+  // Lista de chamados restritos EXCLUSIVAMENTE ao Número da OS ou Token de Rastreio (LGPD - sem busca por telefone)
   const trimmedSearch = searchPhoneOrProtocol.trim();
-  const cleanSearchDigits = trimmedSearch.replace(/\D/g, '');
 
   const combinedTicketsPool = [
     ...publicRemoteTickets.filter(
@@ -409,35 +403,30 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
   ];
 
   const userMyTickets = combinedTicketsPool.filter((t) => {
-    // Se há busca ativa ou link direto (?protocol= / ?token=), filtra ESTRITAMENTE pelo termo pesquisado
-    if (trimmedSearch.length >= 3 || hasDirectLinkFilter) {
+    // Se há busca ativa ou link direto (?protocol= / ?token=), filtra ESTRITAMENTE pelo Token ou Número da OS
+    if (trimmedSearch.length >= 4 || hasDirectLinkFilter) {
       const qLower = trimmedSearch.toLowerCase();
-      const matchProtocol = qLower.length >= 3 && t.protocol.toLowerCase().includes(qLower);
       const matchToken = qLower.length >= 8 && t.tracking_token.toLowerCase() === qLower;
-      const matchPhone =
-        cleanSearchDigits.length >= 8 &&
-        t.requester_phone.replace(/\D/g, '').includes(cleanSearchDigits.slice(-8));
+      const matchProtocol = qLower.length >= 4 && t.protocol.toLowerCase().includes(qLower);
       const matchPublicRemote = publicRemoteTickets.some((rt) => rt.id === t.id);
-      return matchProtocol || matchToken || matchPhone || matchPublicRemote;
+      return matchToken || matchProtocol || matchPublicRemote;
     }
     // Sem filtro digitado, exibe apenas os chamados abertos neste dispositivo
     return myTicketIds.includes(t.id);
   });
 
-  // Localizar chamado digitado no campo de busca (local + consulta pública remota por protocolo, token ou telefone)
+  // Localizar chamado digitado no campo de busca EXCLUSIVAMENTE por Token (preferencial) ou Número da OS
   const handleSearchTicket = async () => {
     const q = searchPhoneOrProtocol.trim();
     if (!q) return;
     setHasDirectLinkFilter(false);
-    const cleanDigits = q.replace(/\D/g, '');
-    const isPhoneQuery = cleanDigits.length >= 8 && !q.toLowerCase().startsWith('os-') && !q.toLowerCase().startsWith('tk_');
+    const isToken = q.toLowerCase().startsWith('tk_');
 
     const foundLocalList = tickets.filter(
       (t) =>
-        t.protocol.toLowerCase() === q.toLowerCase() ||
-        t.protocol.toLowerCase().includes(q.toLowerCase()) ||
         t.tracking_token.toLowerCase() === q.toLowerCase() ||
-        (cleanDigits.length >= 8 && t.requester_phone.replace(/\D/g, '').includes(cleanDigits.slice(-8)))
+        t.protocol.toLowerCase() === q.toLowerCase() ||
+        t.protocol.toLowerCase().includes(q.toLowerCase())
     );
 
     if (foundLocalList.length > 0) {
@@ -458,12 +447,9 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     } catch {
       urlToken = '';
     }
-    const isToken = q.toLowerCase().startsWith('tk_');
     const remote = await fetchPublicTicketTracking(
       isToken
         ? { token: q }
-        : isPhoneQuery
-        ? { phone: cleanDigits }
         : { protocol: q, token: urlToken || undefined }
     );
     setIsSearchingRemote(false);
@@ -473,7 +459,7 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     } else {
       setPublicRemoteTickets([]);
       setSelectedTrackedTicket(null);
-      toast.warning(`Nenhum chamado encontrado para "${q}". Verifique o protocolo, telefone com DDD ou o link recebido no e-mail.`);
+      toast.warning(`Nenhum chamado encontrado para "${q}". Informe o Número da OS (ex: OS-2026-00010) ou o Token (tk_...) recebido no e-mail.`);
     }
   };
 
@@ -1345,10 +1331,10 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                 <ShieldCheck size={20} className="text-emerald-600 shrink-0" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Acompanhamento Exclusivo do Solicitante
+                    Acompanhamento Exclusivo do Solicitante (LGPD)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Por sigilo e segurança, você visualiza apenas os chamados gerados por você ou vinculados ao seu WhatsApp/Protocolo.
+                    Por privacidade e proteção de dados pessoais, a consulta utiliza exclusivamente o Token de Rastreio ou o Número da OS enviado no seu e-mail.
                   </p>
                 </div>
               </div>
@@ -1358,10 +1344,10 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
               </span>
             </div>
 
-            {/* Campo para localizar chamados pelo WhatsApp ou Protocolo */}
+            {/* Campo para localizar chamados por Token de Rastreio ou Número da OS */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Consultar por Telefone WhatsApp ou Número do Protocolo
+                Consultar por Token de Rastreio (Preferencial) ou Número da OS
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
@@ -1370,9 +1356,9 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                     type="text"
                     value={searchPhoneOrProtocol}
                     onChange={(e) => setSearchPhoneOrProtocol(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSearchTicket()}
-                    placeholder="Digite seu WhatsApp (ex: 61 98765-4321) ou Protocolo (ex: OS-2026-...)"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none font-medium text-slate-800"
+                    onKeyDown={(e) => e.key === 'Enter' && void handleSearchTicket()}
+                    placeholder="Cole o Token de Rastreio (ex: tk_...) ou digite o Número da OS (ex: OS-2026-00010)"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none font-mono font-medium text-slate-800"
                   />
                 </div>
                 <button
@@ -1381,7 +1367,7 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                   onClick={() => void handleSearchTicket()}
                   className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-sm"
                 >
-                  <Search size={14} /> {isSearchingRemote ? 'Localizando...' : 'Buscar Meus Chamados'}
+                  <Search size={14} /> {isSearchingRemote ? 'Localizando...' : 'Consultar OS'}
                 </button>
               </div>
             </div>
@@ -1449,7 +1435,7 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                   Nenhum chamado aberto recentemente neste navegador.
                 </p>
                 <p className="text-[11px]">
-                  Caso você já tenha aberto um chamado em outro dispositivo ou anteriormente, informe seu <strong>WhatsApp com DDD</strong> ou o <strong>Protocolo</strong> no campo de busca acima para carregar seus registros com total privacidade.
+                  Caso você já tenha aberto um chamado em outro dispositivo ou anteriormente, informe o <strong>Token de Rastreio</strong> (preferencial) ou o <strong>Número da OS</strong> enviado no seu e-mail para consultar com total privacidade.
                 </p>
               </div>
             )}

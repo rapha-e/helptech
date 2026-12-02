@@ -2,10 +2,19 @@ import { createClient } from '@supabase/supabase-js';
 
 declare const process: { env: Record<string, string | undefined> };
 
+function maskPhone(phone?: string | null): string {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 8) return '***';
+  const ddd = digits.length >= 10 ? `(${digits.slice(0, 2)}) ` : '';
+  const last4 = digits.slice(-4);
+  return `${ddd}*****-${last4}`;
+}
+
 /**
- * Vercel Serverless Function — Consulta Pública Segura de Acompanhamento de Chamado
- * Permite que o solicitante (mesmo sem login) consulte exclusivamente o seu próprio chamado
- * via ?token=..., ?protocol=... ou ?phone=... sem jamais expor chamados de outras unidades.
+ * Vercel Serverless Function — Consulta Pública Segura de Acompanhamento de Chamado (LGPD)
+ * Aceita EXCLUSIVAMENTE `token` (preferencial) ou `protocol` (número da OS).
+ * Não permite busca por telefone/dados pessoais e mascara telefone/documentos na resposta.
  */
 export default async function handler(req: any, res: any) {
   if (req.method === 'OPTIONS') {
@@ -31,12 +40,11 @@ export default async function handler(req: any, res: any) {
 
   const token = typeof req.query?.token === 'string' ? req.query.token.trim() : '';
   const protocol = typeof req.query?.protocol === 'string' ? req.query.protocol.trim() : '';
-  const phone = typeof req.query?.phone === 'string' ? req.query.phone.replace(/\D/g, '') : '';
 
-  if (!token && protocol.length < 4 && phone.length < 8) {
+  if (!token && protocol.length < 5) {
     return res.status(400).json({
       ok: false,
-      error: 'Informe um token, protocolo válido ou telefone com DDD (mínimo 8 dígitos).'
+      error: 'Informe o Número da OS (ex: OS-2026-00010) ou o Token de Rastreio (tk_...).'
     });
   }
 
@@ -57,15 +65,12 @@ export default async function handler(req: any, res: any) {
       `
       )
       .order('created_at', { ascending: false })
-      .limit(10);
+      .limit(1);
 
     if (token) {
       query = query.eq('tracking_token', token);
-    } else if (protocol) {
+    } else {
       query = query.ilike('protocol', protocol);
-    } else if (phone.length >= 8) {
-      const last8 = phone.slice(-8);
-      query = query.ilike('requester_phone', `%${last8.slice(0, 4)}%${last8.slice(4)}%`);
     }
 
     const { data, error } = await query;
@@ -74,7 +79,15 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ ok: false, rows: [], error: error.message });
     }
 
-    return res.status(200).json({ ok: true, rows: data || [] });
+    // Sanitização LGPD: mascara telefone e remove documentos pessoais na resposta pública
+    const sanitized = (data || []).map((row: any) => ({
+      ...row,
+      requester_phone: maskPhone(row.requester_phone),
+      requester_email: undefined,
+      school_representative_doc: row.school_representative_doc ? '***.***.***-**' : null
+    }));
+
+    return res.status(200).json({ ok: true, rows: sanitized });
   } catch (err: any) {
     return res.status(500).json({ ok: false, rows: [], error: err?.message || 'Erro interno.' });
   }

@@ -235,12 +235,12 @@ export function generateNewTicketEmailHtml(params: {
                 </span>
                 <table width="100%" cellspacing="0" cellpadding="4" style="font-size: 12px; color: #1e3a8a;">
                   <tr>
-                    <td width="40%" style="font-weight: bold;">Protocolo de Consulta:</td>
+                    <td width="38%" style="font-weight: bold;">Número da OS (Protocolo):</td>
                     <td style="font-family: monospace; font-weight: 800; font-size: 13px;">${ticket.protocol}</td>
                   </tr>
                   <tr>
-                    <td style="font-weight: bold;">Telefone para Consulta:</td>
-                    <td>${ticket.requester_phone}</td>
+                    <td style="font-weight: bold;">Token de Rastreio (Exclusivo):</td>
+                    <td style="font-family: monospace; font-weight: 700; font-size: 11.5px; word-break: break-all; background-color: #dbeafe; padding: 4px 8px; border-radius: 6px;">${ticket.tracking_token}</td>
                   </tr>
                   <tr>
                     <td style="font-weight: bold;">Link Direto:</td>
@@ -250,7 +250,7 @@ export function generateNewTicketEmailHtml(params: {
                   </tr>
                 </table>
                 <p style="margin: 10px 0 0 0; font-size: 11px; color: #475569; line-height: 1.45;">
-                  Clique no botão abaixo ou acesse o <strong>Portal da Escola → Acompanhar Meus Chamados</strong> e informe o seu protocolo ou telefone cadastrado para acompanhar cada etapa, aprovar orçamentos e baixar a Ordem de Serviço.
+                  Clique no botão abaixo ou acesse o <strong>Portal da Escola → Acompanhar Meus Chamados</strong> e informe o <strong>Token de Rastreio</strong> ou o <strong>Número da OS</strong> acima (consulta protegida pela LGPD, sem exposição de dados pessoais).
                 </p>
               </div>
 
