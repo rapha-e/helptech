@@ -56,7 +56,7 @@ import {
   notifySchoolQuoteSubmission,
   notifySchoolCompletion
 } from './whatsappService';
-import { sendNewTicketNotificationEmails } from './emailService';
+import { sendNewTicketNotificationEmails, sendTechnicianDispatchEmail } from './emailService';
 import { validateStateTransition } from './stateMachine';
 
 const TICKETS_STORAGE_KEY = 'helptechinfo_tickets_v2';
@@ -1715,6 +1715,29 @@ export function useAppStore() {
       equipmentPatrimony: params.equipmentPatrimony,
       notes: params.notes
     });
+
+    // Se a Controladoria atribuiu ou trocou o técnico, envia e-mail dedicado ao técnico para Aceitar ou Recusar
+    if (
+      params.technicianId &&
+      targetTicket &&
+      params.technicianId !== targetTicket.assigned_technician_id
+    ) {
+      const assignedTech = technicians.find((tc) => tc.id === params.technicianId);
+      if (assignedTech) {
+        sendTechnicianDispatchEmail({
+          ticket: {
+            ...targetTicket,
+            status: params.status || 'despachado',
+            assigned_technician_id: assignedTech.id,
+            assigned_technician_name: assignedTech.name,
+            title: params.title ?? targetTicket.title,
+            description: params.description ?? targetTicket.description,
+            urgency_level: params.urgencyLevel ?? targetTicket.urgency_level
+          },
+          tech: assignedTech
+        }).catch((err) => console.warn('Erro disparo e-mail técnico (admin):', err));
+      }
+    }
   };
 
   const manualDispatch = (ticketId: string, technicianId: string) => {
@@ -1808,11 +1831,11 @@ export function useAppStore() {
       console.warn('Erro no gatilho WhatsApp de despacho:', err);
     }
 
-    // Disparo de e-mail de confirmação de técnico designado para Central, Solicitante e Técnico
+    // Disparo de e-mail dedicado ao Técnico Designado para Aceitar ou Recusar o chamado
     try {
       const foundTicket = tickets.find((t) => t.id === ticketId);
       if (foundTicket) {
-        sendNewTicketNotificationEmails({
+        sendTechnicianDispatchEmail({
           ticket: {
             ...foundTicket,
             status: 'despachado',
@@ -1820,10 +1843,10 @@ export function useAppStore() {
             assigned_technician_name: tech.name
           },
           tech
-        }).catch((err) => console.warn('Erro disparo e-mail despacho:', err));
+        }).catch((err) => console.warn('Erro disparo e-mail técnico (despacho manual):', err));
       }
     } catch (err) {
-      console.warn('Erro no gatilho de e-mail de despacho:', err);
+      console.warn('Erro no gatilho de e-mail de despacho ao técnico:', err);
     }
   };
 
