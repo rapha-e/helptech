@@ -615,14 +615,34 @@ export const App: React.FC = () => {
           <TicketOSModal
             ticket={tickets.find((t) => t.id === viewingOsTicket.id) || viewingOsTicket}
             onClose={() => setViewingOsTicket(null)}
-            onAddNote={(note) => addTicketNote(viewingOsTicket.id, note)}
-            onReopenTicket={(origTicket, reason) => {
-              const created = reopenTicketAsLinkedOS(origTicket.id, reason);
-              if (created) {
-                setViewingOsTicket(created);
-              }
-              return created;
-            }}
+            onAddNote={
+              activeViewRole !== 'ROLE_SCHOOL' &&
+              currentUser &&
+              (currentUser.role === 'ROLE_ADMIN' || currentUser.role === 'ROLE_TECH')
+                ? (note) =>
+                    addTicketNote(
+                      viewingOsTicket.id,
+                      note,
+                      currentUser.name,
+                      currentUser.role === 'ROLE_ADMIN'
+                        ? 'Controladoria HelpTech'
+                        : 'Técnico de Campo'
+                    )
+                : undefined
+            }
+            onReopenTicket={
+              activeViewRole !== 'ROLE_SCHOOL' &&
+              currentUser &&
+              (currentUser.role === 'ROLE_ADMIN' || currentUser.role === 'ROLE_TECH')
+                ? (origTicket, reason) => {
+                    const created = reopenTicketAsLinkedOS(origTicket.id, reason);
+                    if (created) {
+                      setViewingOsTicket(created);
+                    }
+                    return created;
+                  }
+                : undefined
+            }
           />
         )}
 
