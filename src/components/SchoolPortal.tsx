@@ -392,8 +392,9 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     });
   };
 
-  // Lista de chamados restritos EXCLUSIVAMENTE ao Número da OS ou Token de Rastreio (LGPD - sem busca por telefone)
-  const trimmedSearch = searchPhoneOrProtocol.trim();
+  // Lista de chamados restritos EXCLUSIVAMENTE à correspondência EXATA COMPLETA do Token ou Número da OS
+  // Quando o campo está vazio, NUNCA exibe nenhum chamado (sigilo total / LGPD)
+  const normalizedQuery = searchPhoneOrProtocol.replace(/\s+/g, '').toLowerCase();
 
   const combinedTicketsPool = [
     ...publicRemoteTickets.filter(
@@ -402,31 +403,38 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     ...tickets
   ];
 
-  const userMyTickets = combinedTicketsPool.filter((t) => {
-    // Se há busca ativa ou link direto (?protocol= / ?token=), filtra ESTRITAMENTE pelo Token ou Número da OS
-    if (trimmedSearch.length >= 4 || hasDirectLinkFilter) {
-      const qLower = trimmedSearch.toLowerCase();
-      const matchToken = qLower.length >= 8 && t.tracking_token.toLowerCase() === qLower;
-      const matchProtocol = qLower.length >= 4 && t.protocol.toLowerCase().includes(qLower);
-      const matchPublicRemote = publicRemoteTickets.some((rt) => rt.id === t.id);
-      return matchToken || matchProtocol || matchPublicRemote;
-    }
-    // Sem filtro digitado, exibe apenas os chamados abertos neste dispositivo
-    return myTicketIds.includes(t.id);
-  });
+  const userMyTickets =
+    !normalizedQuery
+      ? []
+      : combinedTicketsPool.filter((t) => {
+          const matchExactToken =
+            t.tracking_token.replace(/\s+/g, '').toLowerCase() === normalizedQuery;
+          const matchExactProtocol =
+            t.protocol.replace(/\s+/g, '').toLowerCase() === normalizedQuery;
+          const matchDirectRemote =
+            hasDirectLinkFilter &&
+            publicRemoteTickets.some((rt) => rt.id === t.id);
+          return matchExactToken || matchExactProtocol || matchDirectRemote;
+        });
 
-  // Localizar chamado digitado no campo de busca EXCLUSIVAMENTE por Token (preferencial) ou Número da OS
+  // Localizar chamado digitado no campo de busca EXCLUSIVAMENTE por correspondência EXATA de Token ou Número da OS
   const handleSearchTicket = async () => {
-    const q = searchPhoneOrProtocol.trim();
-    if (!q) return;
+    const cleanInput = searchPhoneOrProtocol.replace(/\s+/g, '');
+    if (!cleanInput) {
+      setPublicRemoteTickets([]);
+      setSelectedTrackedTicket(null);
+      setHasDirectLinkFilter(false);
+      return;
+    }
     setHasDirectLinkFilter(false);
-    const isToken = q.toLowerCase().startsWith('tk_');
+    const qLower = cleanInput.toLowerCase();
+    const isToken = qLower.startsWith('tk_');
 
+    // 1. Busca exata na memória local
     const foundLocalList = tickets.filter(
       (t) =>
-        t.tracking_token.toLowerCase() === q.toLowerCase() ||
-        t.protocol.toLowerCase() === q.toLowerCase() ||
-        t.protocol.toLowerCase().includes(q.toLowerCase())
+        t.tracking_token.replace(/\s+/g, '').toLowerCase() === qLower ||
+        t.protocol.replace(/\s+/g, '').toLowerCase() === qLower
     );
 
     if (foundLocalList.length > 0) {
@@ -435,22 +443,10 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
       return;
     }
 
-    // Se não está na memória local (ex: visitante anônimo), consulta remotamente via /api/track-ticket + Supabase
+    // 2. Consulta pública remota exata via /api/track-ticket + Supabase (por Token ou Número completo da OS)
     setIsSearchingRemote(true);
-    let urlToken = '';
-    try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const urlProtocol = urlParams.get('protocol')?.trim() || '';
-      if (urlProtocol && urlProtocol.toLowerCase() === q.toLowerCase()) {
-        urlToken = urlParams.get('token')?.trim() || '';
-      }
-    } catch {
-      urlToken = '';
-    }
     const remote = await fetchPublicTicketTracking(
-      isToken
-        ? { token: q }
-        : { protocol: q, token: urlToken || undefined }
+      isToken ? { token: cleanInput } : { protocol: cleanInput.toUpperCase() }
     );
     setIsSearchingRemote(false);
     if (remote.data && remote.data.length > 0) {
@@ -459,7 +455,9 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
     } else {
       setPublicRemoteTickets([]);
       setSelectedTrackedTicket(null);
-      toast.warning(`Nenhum chamado encontrado para "${q}". Informe o Número da OS (ex: OS-2026-00010) ou o Token (tk_...) recebido no e-mail.`);
+      toast.warning(
+        `Nenhum chamado encontrado para "${cleanInput}". Digite o Número completo da OS (ex: OS-2026-00010) ou cole o Token completo (tk_...).`
+      );
     }
   };
 
@@ -1355,7 +1353,15 @@ export const SchoolPortal: React.FC<SchoolPortalProps> = ({
                   <input
                     type="text"
                     value={searchPhoneOrProtocol}
-                    onChange={(e) => setSearchPhoneOrProtocol(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSearchPhoneOrProtocol(val);
+                      if (!val.trim()) {
+                        setPublicRemoteTickets([]);
+                        setSelectedTrackedTicket(null);
+                        setHasDirectLinkFilter(false);
+                      }
+                    }}
                     onKeyDown={(e) => e.key === 'Enter' && void handleSearchTicket()}
                     placeholder="Cole o Token de Rastreio (ex: tk_...) ou digite o Número da OS (ex: OS-2026-00010)"
                     className="w-full pl-9 pr-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none font-mono font-medium text-slate-800"

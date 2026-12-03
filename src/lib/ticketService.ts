@@ -255,11 +255,11 @@ export async function fetchPublicTicketTracking(params: {
   token?: string;
   protocol?: string;
 }): Promise<RemoteServiceResult<Ticket[]>> {
-  const cleanToken = params.token?.trim() || '';
-  const cleanProtocol = params.protocol?.trim() || '';
+  const cleanToken = (params.token || '').replace(/\s+/g, '');
+  const cleanProtocol = (params.protocol || '').trim().toUpperCase();
 
-  if (!cleanToken && cleanProtocol.length < 5) {
-    return { data: [], error: 'Informe o Número da OS ou o Token de Rastreio.', fromFallback: false };
+  if (!cleanToken && cleanProtocol.length < 8) {
+    return { data: [], error: 'Informe o Número completo da OS ou o Token de Rastreio.', fromFallback: false };
   }
 
   const schoolsMap = new Map<string, School>(SCHOOLS.map((s) => [s.id, s]));

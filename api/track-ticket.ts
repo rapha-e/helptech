@@ -38,13 +38,13 @@ export default async function handler(req: any, res: any) {
     return res.status(503).json({ ok: false, error: 'Supabase não configurado no servidor.' });
   }
 
-  const token = typeof req.query?.token === 'string' ? req.query.token.trim() : '';
-  const protocol = typeof req.query?.protocol === 'string' ? req.query.protocol.trim() : '';
+  const token = typeof req.query?.token === 'string' ? req.query.token.replace(/\s+/g, '') : '';
+  const protocol = typeof req.query?.protocol === 'string' ? req.query.protocol.trim().toUpperCase() : '';
 
-  if (!token && protocol.length < 5) {
+  if (!token && protocol.length < 8) {
     return res.status(400).json({
       ok: false,
-      error: 'Informe o Número da OS (ex: OS-2026-00010) ou o Token de Rastreio (tk_...).'
+      error: 'Informe o Número completo da OS (ex: OS-2026-00010) ou o Token de Rastreio (tk_...).'
     });
   }
 
@@ -70,7 +70,7 @@ export default async function handler(req: any, res: any) {
     if (token) {
       query = query.eq('tracking_token', token);
     } else {
-      query = query.ilike('protocol', protocol);
+      query = query.eq('protocol', protocol);
     }
 
     const { data, error } = await query;
